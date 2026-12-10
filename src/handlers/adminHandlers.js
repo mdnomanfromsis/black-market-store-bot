@@ -1,4 +1,4 @@
-const { Markup } = require('telegraf');
+﻿const { Markup } = require('telegraf');
 const crypto = require('node:crypto');
 const {
   escapeHtml,
@@ -481,8 +481,8 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
         Markup.button.callback('💬 Post Packages to Group', 'admin:post_group'),
       ],
       [
-        Markup.button.callback('🧪 Demo Order Preview (My Chat)', 'admin:demo_purchase_dm'),
-        Markup.button.callback('🧪 Test [DEMO] Card in Group', 'admin:demo_purchase_group'),
+        Markup.button.callback('🧪 Demo Order Card (My Chat)', 'admin:demo_purchase_dm'),
+        Markup.button.callback('🧪 Test Card in Group', 'admin:demo_purchase_group'),
       ],
       [
         Markup.button.callback(
@@ -565,7 +565,7 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
 
   bot.action('admin:demo_purchase_dm', async (ctx) => {
     if (!ensureAdmin(ctx)) return;
-    await ctx.answerCbQuery('Generated random 3-plan demo preview!');
+    await ctx.answerCbQuery('Generated random 3-plan demo!');
     const s = db.getAllSettings();
     const demoCard = buildRandomDemoPurchaseCard({
       products: db.getProducts(true),
@@ -577,9 +577,9 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
     await ctx.reply(demoCard.html, {
       parse_mode: 'HTML',
       ...Markup.inlineKeyboard([
-        [Markup.button.callback('🎲 Randomize Another Plan (Preview)', 'admin:demo_purchase_dm')],
+        [Markup.button.callback('🎲 Randomize Another Plan', 'admin:demo_purchase_dm')],
         [
-          Markup.button.callback('🧪 Send Labeled [DEMO] Test to Group', 'admin:demo_purchase_group'),
+          Markup.button.callback('🧪 Send Test Card to Group', 'admin:demo_purchase_group'),
           Markup.button.callback('🔙 Admin Panel', 'admin:home'),
         ],
       ]),
@@ -607,8 +607,8 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
         parse_mode: 'HTML',
         ...demoCard.keyboard,
       });
-      await ctx.answerCbQuery('Sent labeled [DEMO PREVIEW] card to Group!');
-      await ctx.reply('✅ Labeled <b>[DEMO PREVIEW]</b> test purchase card sent to your Group!', {
+      await ctx.answerCbQuery('Sent test card to Group!');
+      await ctx.reply('✅ Test purchase card sent to your Group!', {
         parse_mode: 'HTML',
       });
     } catch (err) {

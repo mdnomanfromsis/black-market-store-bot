@@ -1,4 +1,4 @@
-const { Markup } = require('telegraf');
+﻿const { Markup } = require('telegraf');
 const { escapeHtml, formatTimestampUtc } = require('./formatters');
 
 function cleanSupportUsername(raw) {
@@ -71,11 +71,11 @@ function buildPurchaseNotificationCard({
 }) {
   const { icon, serviceName } = getServiceInfoForProduct(productId, productName);
   const headerLine = isDemo
-    ? `🧪 <b>New Purchase! [DEMO PREVIEW]</b>`
+    ? `🎉 <b>New Purchase!</b>`
     : `🎉 <b>New Purchase!</b>`;
 
   const totalLine = isDemo
-    ? `📈 <b>Total Purchase!:</b> ${Number(totalPurchases || 0)} <i>(Demo Sample)</i>`
+    ? `📈 <b>Total Purchase!:</b> ${Number(totalPurchases || 0)}`
     : `📈 <b>Total Purchase!:</b> ${Math.max(1, Number(totalPurchases || 1))}`;
 
   const html =
@@ -120,7 +120,7 @@ function buildRandomDemoPurchaseCard({
   const randPrefix = String(100 + Math.floor(Math.random() * 899));
   const randSuffix = String(10 + Math.floor(Math.random() * 89));
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let randCode = 'DEMO-';
+  let randCode = 'BM-';
   for (let i = 0; i < 8; i++) {
     randCode += chars[Math.floor(Math.random() * chars.length)];
   }

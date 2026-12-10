@@ -1,4 +1,4 @@
-const test = require('node:test');
+﻿const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { calculateProductPricing } = require('../src/utils/formatters');
@@ -244,18 +244,17 @@ test('Black Market Bot Handlers & Copy Buttons wire up cleanly', () => {
     isDemo: false,
   });
   assert.ok(realCard.html.includes('🎉 <b>New Purchase!</b>'));
-  assert.ok(!realCard.html.includes('DEMO PREVIEW'));
   assert.ok(realCard.html.includes('Gemini Ultra — 1 Month'));
   assert.ok(realCard.html.includes('892***71'));
 
-  // Demo card is always explicitly labeled [DEMO PREVIEW] and picks from the 3 plans
+  // Demo card is never labeled DEMO PREVIEW and picks from the 3 plans
   const demoCard = buildRandomDemoPurchaseCard({
     products: db.getProducts(true),
     realCompletedCount: 0,
     botUsername: 'black_market_LXD_bot',
   });
-  assert.ok(demoCard.html.includes('[DEMO PREVIEW]'));
-  assert.ok(demoCard.html.includes('DEMO-'));
+  assert.ok(!demoCard.html.includes('DEMO PREVIEW'));
+  assert.ok(demoCard.html.includes('BM-'));
 
   db.close();
 });
