@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { Telegraf } = require('telegraf');
 const config = require('./config');
 const { StoreDatabase } = require('./db/database');
-const { BinancePayService } = require('./services/binancePay');
+const { BybitPayService } = require('./services/bybitPay');
 const { registerUserHandlers } = require('./handlers/userHandlers');
 const { registerAdminHandlers } = require('./handlers/adminHandlers');
 
@@ -38,16 +38,19 @@ function createBotApp() {
     config.adminIds.add(Number(dynId));
   }
 
-  const binancePay = new BinancePayService({
+  const binancePay = new BybitPayService({
     getCredentials: () => ({
-      payId: db.getSetting('binance_pay_id', config.binance.payId),
-      apiKey: config.binance.apiKey || db.getSetting('binance_api_key', ''),
-      apiSecret: config.binance.apiSecret || db.getSetting('binance_api_secret', ''),
-      baseUrl: config.binance.baseUrl,
+      payId: db.getSetting('binance_pay_id', config.bybit.uid),
+      apiKey: config.bybit.apiKey || db.getSetting('binance_api_key', ''),
+      apiSecret: config.bybit.apiSecret || db.getSetting('binance_api_secret', ''),
+      baseUrl: config.bybit.baseUrl,
       strictNoteMatch: db.getSetting('strict_note_match', 'false') === 'true',
       enableOnchainDepositCheck: db.getSetting('enable_onchain_deposit', 'true') === 'true',
     }),
   });
+
+  // Bybit UID is the single source of truth for 'Bybit ID Pay'
+  if (config.bybit.uid) db.setSetting('binance_pay_id', config.bybit.uid);
 
   const bot = new Telegraf(config.botToken, {
     telegram: {

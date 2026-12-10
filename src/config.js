@@ -55,6 +55,13 @@ const config = {
     strictNoteMatch: parseBoolean(process.env.STRICT_NOTE_MATCH, false),
   },
 
+  bybit: {
+    uid: (process.env.BYBIT_UID || '241960310').trim(),
+    apiKey: (process.env.BYBIT_API_KEY || '').trim(),
+    apiSecret: (process.env.BYBIT_API_SECRET || '').trim(),
+    baseUrl: (process.env.BYBIT_API_BASE_URL || 'https://api.bybit.com').trim().replace(/\/+$/, ''),
+  },
+
   security: {
     orderExpiryMinutes: Math.max(
       5,
