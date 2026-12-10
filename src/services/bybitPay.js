@@ -2,13 +2,29 @@ const crypto = require('node:crypto');
 const { parseUsdtToE8, formatE8ToUsdt } = require('../utils/formatters');
 const { sanitizeSubmittedTxId, normalizeLookupKey } = require('./binancePay');
 
-const BSC_NETWORK = {
-  network: 'BSC',
-  name: 'BSC (BEP20)',
-  buttonLabel: '🟡 USDT BEP20 (BSC)',
-  minConfirm: 15,
-  requiresMemo: false,
+const NETWORK_PRIORITY = ['TRX', 'BSC', 'SOL', 'TON', 'ARBI', 'MATIC', 'ETH', 'OP', 'APTOS', 'CAVAX', 'CELO', 'MANTLE', 'HYPEREVM', 'PLASMA', 'MONAD', 'OP.E'];
+
+const NETWORK_LABELS = {
+  TRX: '🟢 TRC20 (Tron)',
+  BSC: '🟡 BEP20 (BSC)',
+  SOL: '🟣 Solana (SOL)',
+  TON: '🔵 TON Network',
+  ARBI: '🔷 Arbitrum One',
+  MATIC: '🟣 Polygon PoS',
+  ETH: '🔵 Ethereum (ERC20)',
+  OP: '🔴 OP Mainnet',
+  'OP.E': '🔴 OP (bridged)',
+  APTOS: '⚪ Aptos',
+  CAVAX: '🔺 Avalanche C-Chain',
+  CELO: '🟢 CELO',
+  MANTLE: '⚪ Mantle',
+  HYPEREVM: '⚪ HyperEVM',
+  PLASMA: '⚡ Plasma',
+  MONAD: '⚪ Monad',
 };
+
+// Telegram callback data only allows safe chars: map Bybit chain codes (e.g. "OP.E") to safe ids and back
+const toNetId = (chain) => String(chain || '').toUpperCase().replace(/[^A-Z0-9]/g, '_');
 
 /**
  * Bybit V5 payment verifier. Same public interface as BinancePayService so the
@@ -22,7 +38,9 @@ class BybitPayService {
     this.fetchImpl = options.fetchImpl || globalThis.fetch;
     this.timeOffsetMs = 0;
     this.lastTimeSyncAt = 0;
-    this.depositAddressCache = null;
+    this.depositAddressCache = new Map();
+    this.networksCache = null;
+    this.networksCacheAt = 0;
     this.inFlightTxKeys = new Set();
     this.inFlightOrderCodes = new Set();
   }
@@ -118,41 +136,74 @@ class BybitPayService {
     return payload.result || {};
   }
 
-  async getUsdtDepositNetworks() {
-    return [{ ...BSC_NETWORK }];
+  async getUsdtDepositNetworks(forceRefresh = false) {
+    const now = Date.now();
+    if (!forceRefresh && this.networksCache && now - this.networksCacheAt < 15 * 60 * 1000) {
+      return this.networksCache;
+    }
+    const res = await this.signedGet('/v5/asset/coin/query-info', { coin: 'USDT' });
+    const chains = res?.rows?.[0]?.chains;
+    if (!Array.isArray(chains)) throw new Error('Unable to load USDT deposit networks from Bybit.');
+
+    const nets = chains
+      .filter((c) => String(c.chainDeposit) === '1')
+      .map((c) => {
+        const chain = String(c.chain).toUpperCase();
+        return {
+          network: toNetId(chain),
+          chain,
+          name: c.chainType || chain,
+          buttonLabel: NETWORK_LABELS[chain] || `💠 ${c.chainType || chain}`,
+          minConfirm: Number(c.confirmation || 1),
+          requiresMemo: chain === 'TON',
+        };
+      });
+
+    nets.sort((a, b) => {
+      const ia = NETWORK_PRIORITY.indexOf(a.chain);
+      const ib = NETWORK_PRIORITY.indexOf(b.chain);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.name.localeCompare(b.name);
+    });
+
+    this.networksCache = nets;
+    this.networksCacheAt = now;
+    return nets;
   }
 
   async getUsdtDepositAddress(networkCode = 'BSC') {
-    const code = String(networkCode || 'BSC').trim().toUpperCase();
-    if (code !== 'BSC') {
-      throw new Error('Only USDT on BSC (BEP20) is supported.');
-    }
+    const id = toNetId(networkCode);
     const now = Date.now();
-    if (this.depositAddressCache && now - this.depositAddressCache.cachedAt < 30 * 60 * 1000) {
-      return this.depositAddressCache.data;
-    }
+    const cached = this.depositAddressCache.get(id);
+    if (cached && now - cached.cachedAt < 30 * 60 * 1000) return cached.data;
+
+    const nets = await this.getUsdtDepositNetworks(false);
+    const meta = nets.find((n) => n.network === id);
+    if (!meta) throw new Error(`USDT deposits on network "${networkCode}" are currently unavailable.`);
 
     const res = await this.signedGet('/v5/asset/deposit/query-address', {
       coin: 'USDT',
-      chainType: 'BSC',
+      chainType: meta.chain,
     });
     const chain = Array.isArray(res.chains)
-      ? res.chains.find((c) => String(c.chain || '').toUpperCase() === 'BSC') || res.chains[0]
+      ? res.chains.find((c) => String(c.chain || '').toUpperCase() === meta.chain) || res.chains[0]
       : null;
     if (!chain || !chain.addressDeposit) {
-      throw new Error('No USDT BSC deposit address returned by Bybit.');
+      throw new Error(`No USDT deposit address returned by Bybit for ${meta.name}.`);
     }
 
     const data = {
-      network: 'BSC',
-      networkName: BSC_NETWORK.name,
-      buttonLabel: BSC_NETWORK.buttonLabel,
-      minConfirm: BSC_NETWORK.minConfirm,
+      network: id,
+      networkName: meta.name,
+      buttonLabel: meta.buttonLabel,
+      minConfirm: meta.minConfirm,
       address: String(chain.addressDeposit).trim(),
       tag: String(chain.tagDeposit || '').trim(),
       url: '',
     };
-    this.depositAddressCache = { data, cachedAt: now };
+    this.depositAddressCache.set(id, { data, cachedAt: now });
     return data;
   }
 
@@ -160,7 +211,10 @@ class BybitPayService {
     try {
       const creds = this.getCredentials();
       if (!creds.apiKey || !creds.apiSecret) return;
-      await this.getUsdtDepositAddress('BSC');
+      const nets = await this.getUsdtDepositNetworks(true);
+      for (const n of nets.slice(0, 4)) {
+        await this.getUsdtDepositAddress(n.network).catch(() => {});
+      }
     } catch (_) {}
   }
 
@@ -168,13 +222,13 @@ class BybitPayService {
     const started = Date.now();
     await this.syncServerTime(true);
     const rec = await this.signedGet('/v5/asset/deposit/query-record', { coin: 'USDT', limit: 5 });
-    await this.getUsdtDepositAddress('BSC');
+    const nets = await this.getUsdtDepositNetworks(true);
     return {
       ok: true,
       latencyMs: Date.now() - started,
       clockOffsetMs: this.timeOffsetMs,
       recentTxCount: Array.isArray(rec.rows) ? rec.rows.length : 0,
-      usdtNetworkCount: 1,
+      usdtNetworkCount: nets.length,
     };
   }
 
@@ -254,8 +308,8 @@ class BybitPayService {
           code: 'TX_NOT_FOUND',
           userMessage:
             `❌ <b>USDT Deposit Not Found on Bybit Yet</b>\n\n` +
-            `• Network: <b>BSC (BEP20)</b>\n` +
-            `• Make sure you sent exact <b>USDT</b> on <b>BEP20 (BSC)</b> to the shown address.\n` +
+            `• Network: <b>${order.payment_network_name || order.payment_network || 'USDT'}</b>\n` +
+            `• Make sure you sent exact <b>USDT</b> on the selected network to the shown address.\n` +
             `• Paste your blockchain <b>Transaction Hash (TxID)</b> (deposits usually appear within 1–3 minutes).`,
         };
       }
@@ -353,12 +407,16 @@ class BybitPayService {
         userMessage: `🚫 Wrong token (${dep.coin}). Only USDT deposits are accepted.`,
       };
     }
-    if (dep.chain && String(dep.chain).toUpperCase() !== 'BSC') {
+    if (
+      dep.chain &&
+      order.payment_network &&
+      toNetId(dep.chain) !== toNetId(order.payment_network)
+    ) {
       return {
         verified: false,
         code: 'WRONG_NETWORK',
         isSecurityFlag: true,
-        userMessage: `🚫 Wrong network (${dep.chain}). Only <b>BSC (BEP20)</b> is accepted.`,
+        userMessage: `🚫 Wrong network (${dep.chain}). This order expects <b>${order.payment_network_name || order.payment_network}</b>.`,
       };
     }
     const expectedAddr = String(order.deposit_address || '').toLowerCase();
@@ -376,7 +434,7 @@ class BybitPayService {
         verified: false,
         code: 'DEPOSIT_PENDING',
         userMessage:
-          `⏳ <b>USDT Deposit Detected on BSC!</b>\n\n` +
+          `⏳ <b>USDT Deposit Detected!</b>\n\n` +
           `Bybit is waiting for network confirmations. Please wait ~1 minute and retry.`,
       };
     }
@@ -396,7 +454,7 @@ class BybitPayService {
         userMessage: '🚫 This USDT deposit occurred before your order was created and cannot be reused.',
       };
     }
-    return this._finalize({ idKey, txKey, amount: dep.amount, tr: dep, source: 'USDT_BSC', timeMs, cleaned, lookupKey, order, expectedE8, payer: 'Network: BSC', note: dep.toAddress || '' });
+    return this._finalize({ idKey, txKey, amount: dep.amount, tr: dep, source: `USDT_${toNetId(dep.chain || 'CHAIN')}`, timeMs, cleaned, lookupKey, order, expectedE8, payer: `Network: ${dep.chain || 'USDT'}`, note: dep.toAddress || '' });
   }
 
   _finalize({ idKey, txKey, amount, tr, source, timeMs, cleaned, lookupKey, order, expectedE8, payer, note }) {

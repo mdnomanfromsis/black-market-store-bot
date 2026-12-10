@@ -79,7 +79,7 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
       `${prodPricingLines}\n` +
       `• <b>Status:</b> ${storeStatus}\n` +
       `• <b>Bybit ID Pay ID:</b> <code>${escapeHtml(payId)}</code>\n` +
-      `• <b>Bybit API + USDT BSC:</b> ${apiReady} (Note: ${strictNote})\n` +
+      `• <b>Bybit API + All USDT Nets:</b> ${apiReady} (Note: ${strictNote})\n` +
       `• <b>Support:</b> @${escapeHtml(support.replace(/^@+/, ''))}`;
 
     const keyboard = Markup.inlineKeyboard([
@@ -428,7 +428,7 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
       `──────────────────────\n` +
       `${cards}\n\n` +
       `<blockquote>⚡ <b>24/7 Instant Automated Delivery</b>\n` +
-      `💳 <b>Auto-Pay:</b> Bybit UID &amp; USDT (BSC)</blockquote>\n\n` +
+      `💳 <b>Auto-Pay:</b> Bybit UID &amp; All-Network USDT</blockquote>\n\n` +
       `👇 <b>Tap below to order instantly via our automated store bot:</b>`;
 
     const rows = [];

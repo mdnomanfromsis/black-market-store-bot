@@ -94,7 +94,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       `🖤 <b>${escapeHtml(s.store_title)} — OFFICIAL STORE</b>\n` +
       `──────────────────────\n` +
       `<blockquote>⚡ <i>24/7 Instant Automated Delivery\n` +
-      `💳 Bybit ID Pay &amp; USDT (BSC) Auto-Verify</i></blockquote>` +
+      `💳 Bybit ID Pay &amp; All-Network USDT Auto-Verify</i></blockquote>` +
       `${walletBanner}${statusBanner}\n\n` +
       `👇 <b>Choose a package below:</b>`;
 
@@ -326,7 +326,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       `🔢 <b>Quantity:</b> ${pricing.quantity} Accounts\n` +
       `💰 <b>Total Deposit:</b> <b>${pricing.totalFormatted} USDT</b>` +
       `</blockquote>\n\n` +
-      `<blockquote>✅ <i>Pay with USDT on the BSC (BEP20) network:</i></blockquote>`;
+      `<blockquote>✅ <i>All major USDT networks supported. Choose your network below:</i></blockquote>`;
 
     const rows = [];
     for (let i = 0; i < networks.length; i += 2) {
@@ -1434,7 +1434,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       `📊 <b>BLACK MARKET — PRICING TIERS</b>\n` +
       `──────────────────────\n` +
       `${sections}\n\n` +
-      `<blockquote>💳 <i>Bybit ID Pay &amp; USDT (BSC) Auto-Pay Supported</i></blockquote>`;
+      `<blockquote>💳 <i>Bybit ID Pay &amp; All-Network USDT Auto-Pay Supported</i></blockquote>`;
 
     const buyButtons = products.map((p) => {
       const icon = p.id === 'ultra_1m' ? '💎' : p.id === 'pro_18m' ? '✨' : '⚡';
