@@ -59,6 +59,29 @@ function createBotApp() {
 
   const sessions = new Map();
 
+  // Auto-approve join requests for the private Channel / Group (must run before the discovery middleware below)
+  bot.on('chat_join_request', async (ctx) => {
+    const req = ctx.chatJoinRequest;
+    if (!req) return;
+    const chat = req.chat;
+    try {
+      await ctx.telegram.approveChatJoinRequest(chat.id, req.from.id);
+      if (chat.type === 'channel' && !db.getSetting('linked_channel_id', '')) {
+        db.setSetting('linked_channel_id', String(chat.id));
+        db.setSetting('linked_channel_title', String(chat.title || 'Official Channel'));
+      } else if (
+        (chat.type === 'group' || chat.type === 'supergroup') &&
+        !db.getSetting('linked_group_id', '')
+      ) {
+        db.setSetting('linked_group_id', String(chat.id));
+        db.setSetting('linked_group_title', String(chat.title || 'Official Group'));
+      }
+      console.log(`✅ Approved join request: user ${req.from.id} -> ${chat.title || chat.id}`);
+    } catch (err) {
+      console.error('[Join Request Approve Failed]:', err.message);
+    }
+  });
+
   // Auto-discover Group & Channel numeric Chat IDs (-100...) when added or when posts/messages arrive
   bot.use(async (ctx, next) => {
     const chat = ctx.chat || ctx.myChatMember?.chat || ctx.channelPost?.chat;
@@ -293,7 +316,7 @@ async function main() {
         await bot.telegram.setWebhook(webhookUrl, {
           secret_token: webhookSecret,
           max_connections: 100,
-          allowed_updates: ['message', 'callback_query', 'channel_post', 'my_chat_member'],
+          allowed_updates: ['message', 'callback_query', 'channel_post', 'my_chat_member', 'chat_join_request'],
           drop_pending_updates: false,
         });
         console.log(`⚡ High-Speed Webhook active at ${webhookUrl}`);

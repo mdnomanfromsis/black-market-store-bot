@@ -726,8 +726,71 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
   // ==========================================
   // COMMANDS & REPLY KEYBOARD TRIGGERS
   // ==========================================
+  // Returns true if the user is a member of every linked chat (fails open if a chat can't be verified)
+  async function hasJoinedRequiredChats(ctx) {
+    const s = db.getAllSettings();
+    const chatIds = [s.linked_channel_id, s.linked_group_id].filter(Boolean);
+    for (const chatId of chatIds) {
+      try {
+        const m = await ctx.telegram.getChatMember(chatId, ctx.from.id);
+        if (['left', 'kicked'].includes(m.status)) return false;
+        if (m.status === 'restricted' && m.is_member === false) return false;
+      } catch (err) {
+        console.error(`[Join Check Skipped for ${chatId}]:`, err.message);
+      }
+    }
+    return true;
+  }
+
+  function buildJoinGatePayload() {
+    const s = getStoreViewSettings();
+    const row = [];
+    if (s.channel_invite_url.startsWith('https://')) {
+      row.push(Markup.button.url('📢 Join Channel', s.channel_invite_url));
+    }
+    if (s.group_invite_url.startsWith('https://')) {
+      row.push(Markup.button.url('💬 Join Group', s.group_invite_url));
+    }
+    return {
+      html:
+        `🖤 <b>Welcome to Black Market!</b>\n\n` +
+        `To use the bot, please join our private <b>Channel</b> and <b>Group</b> first.\n` +
+        `Your join request is <b>approved automatically</b> ✅\n\n` +
+        `After joining, tap <b>✅ Check</b> below.`,
+      keyboard: Markup.inlineKeyboard([row, [Markup.button.callback('✅ Check', 'join:check')]]),
+    };
+  }
+
+  async function sendMainInterface(ctx) {
+    const isAdm = config.isAdmin(ctx.from.id);
+    await ctx.reply('🖤 Welcome to <b>Black Market Official Store</b>!', {
+      parse_mode: 'HTML',
+      ...buildMainReplyKeyboard(isAdm),
+    });
+    const { html, keyboard } = renderHomePayload(ctx.from.id);
+    await ctx.reply(html, { parse_mode: 'HTML', ...keyboard });
+  }
+
+  bot.action('join:check', async (ctx) => {
+    sessions.delete(ctx.from.id);
+    if (!config.isAdmin(ctx.from.id) && !(await hasJoinedRequiredChats(ctx))) {
+      await ctx.answerCbQuery('❌ Please join the Channel and Group first, then tap Check again.', {
+        show_alert: true,
+      });
+      return;
+    }
+    await ctx.answerCbQuery('✅ Verified!');
+    await ctx.deleteMessage().catch(() => {});
+    await sendMainInterface(ctx);
+  });
+
   bot.start(async (ctx) => {
     sessions.delete(ctx.from.id);
+    if (!config.isAdmin(ctx.from.id) && !(await hasJoinedRequiredChats(ctx))) {
+      const gate = buildJoinGatePayload();
+      await ctx.reply(gate.html, { parse_mode: 'HTML', ...gate.keyboard });
+      return;
+    }
     const isAdm = config.isAdmin(ctx.from.id);
     await ctx.reply('🖤 Welcome to <b>Black Market Official Store</b>!', {
       parse_mode: 'HTML',
