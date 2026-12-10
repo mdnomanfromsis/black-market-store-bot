@@ -1295,6 +1295,13 @@ class StoreDatabase {
       .map((r) => ({ ...r }));
   }
 
+  getCompletedOrderCount() {
+    const row = this.db
+      .prepare("SELECT COUNT(*) AS cnt FROM orders WHERE status = 'COMPLETED'")
+      .get();
+    return Number(row?.cnt || 0);
+  }
+
   getDashboardStats() {
     this.expireStaleOrders();
     const users = this.getUserCount();

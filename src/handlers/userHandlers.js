@@ -666,7 +666,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
           botUsername: ctx.botInfo?.username || '',
           channelInviteUrl: s.channel_invite_url,
           order: settled.order,
-          paymentSource: verifyResult.proof.source,
+          totalPurchases: db.getCompletedOrderCount(),
           buyerFirstName: ctx.from.first_name,
           buyerUsername: username,
         });
@@ -1104,7 +1104,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
           botUsername: ctx.botInfo?.username || '',
           channelInviteUrl: s.channel_invite_url,
           order: res.order,
-          paymentSource: 'WALLET_BALANCE',
+          totalPurchases: db.getCompletedOrderCount(),
           buyerFirstName: ctx.from.first_name,
           buyerUsername: ctx.from.username || null,
         });

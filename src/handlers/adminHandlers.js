@@ -8,7 +8,12 @@ const {
   formatQtyUpper,
   UNLIMITED_QTY,
 } = require('../utils/formatters');
-const { sendDeliveredAccountsToChat, buildMainReplyKeyboard } = require('../utils/deliveryHelper');
+const {
+  sendDeliveredAccountsToChat,
+  buildMainReplyKeyboard,
+  buildRandomDemoPurchaseCard,
+  postLiveSaleToGroup,
+} = require('../utils/deliveryHelper');
 const { executeBroadcast } = require('../services/broadcastService');
 const { safeReplyOrEdit } = require('./userHandlers');
 
@@ -84,20 +89,21 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
       ],
       [
         Markup.button.callback('📣 Channel & Group', 'admin:community_menu'),
-        Markup.button.callback('📢 Broadcast Users', 'admin:broadcast'),
+        Markup.button.callback('🧪 Demo Order Card (3 Plans)', 'admin:demo_purchase_dm'),
       ],
       [
-        Markup.button.callback('💲 Edit Package Prices', 'admin:pricing_menu'),
+        Markup.button.callback('📢 Broadcast Users', 'admin:broadcast'),
         Markup.button.callback('🧾 Recent Orders', 'admin:orders'),
       ],
       [
+        Markup.button.callback('💲 Edit Package Prices', 'admin:pricing_menu'),
         Markup.button.callback('🏦 Binance & Security', 'admin:security_menu'),
-        Markup.button.callback('🔌 Test Binance API', 'admin:test_binance'),
       ],
       [
+        Markup.button.callback('🔌 Test Binance API', 'admin:test_binance'),
         Markup.button.callback('🔍 Lookup Order / TxID', 'admin:lookup'),
-        Markup.button.callback('🔄 Refresh', 'admin:home'),
       ],
+      [Markup.button.callback('🔄 Refresh Dashboard', 'admin:home')],
     ]);
 
     return { html, keyboard };
@@ -475,6 +481,10 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
         Markup.button.callback('💬 Post Packages to Group', 'admin:post_group'),
       ],
       [
+        Markup.button.callback('🧪 Demo Order Preview (My Chat)', 'admin:demo_purchase_dm'),
+        Markup.button.callback('🧪 Test [DEMO] Card in Group', 'admin:demo_purchase_group'),
+      ],
+      [
         Markup.button.callback(
           `🔔 Real Sale Feed in Group: ${autoFeed ? 'ON' : 'OFF'}`,
           'admin:toggle_group_feed'
@@ -546,6 +556,63 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
       await ctx.reply('✅ Official Black Market packages card posted to your Group!');
     } catch (err) {
       await ctx.answerCbQuery('Failed to post', { show_alert: true });
+      await ctx.reply(
+        `❌ Could not post to Group: <code>${escapeHtml(err.message)}</code>`,
+        { parse_mode: 'HTML' }
+      );
+    }
+  });
+
+  bot.action('admin:demo_purchase_dm', async (ctx) => {
+    if (!ensureAdmin(ctx)) return;
+    await ctx.answerCbQuery('Generated random 3-plan demo preview!');
+    const s = db.getAllSettings();
+    const demoCard = buildRandomDemoPurchaseCard({
+      products: db.getProducts(true),
+      realCompletedCount: db.getCompletedOrderCount(),
+      botUsername: ctx.botInfo?.username || '',
+      channelInviteUrl: s.channel_invite_url || '',
+    });
+
+    await ctx.reply(demoCard.html, {
+      parse_mode: 'HTML',
+      ...Markup.inlineKeyboard([
+        [Markup.button.callback('🎲 Randomize Another Plan (Preview)', 'admin:demo_purchase_dm')],
+        [
+          Markup.button.callback('🧪 Send Labeled [DEMO] Test to Group', 'admin:demo_purchase_group'),
+          Markup.button.callback('🔙 Admin Panel', 'admin:home'),
+        ],
+      ]),
+    });
+  });
+
+  bot.action('admin:demo_purchase_group', async (ctx) => {
+    if (!ensureAdmin(ctx)) return;
+    const s = db.getAllSettings();
+    const grpId = s.linked_group_id || '';
+    if (!grpId) {
+      await ctx.answerCbQuery('Send 1 message in your Group first so bot detects Group ID!', {
+        show_alert: true,
+      });
+      return;
+    }
+    try {
+      const demoCard = buildRandomDemoPurchaseCard({
+        products: db.getProducts(true),
+        realCompletedCount: db.getCompletedOrderCount(),
+        botUsername: ctx.botInfo?.username || '',
+        channelInviteUrl: s.channel_invite_url || '',
+      });
+      await ctx.telegram.sendMessage(grpId, demoCard.html, {
+        parse_mode: 'HTML',
+        ...demoCard.keyboard,
+      });
+      await ctx.answerCbQuery('Sent labeled [DEMO PREVIEW] card to Group!');
+      await ctx.reply('✅ Labeled <b>[DEMO PREVIEW]</b> test purchase card sent to your Group!', {
+        parse_mode: 'HTML',
+      });
+    } catch (err) {
+      await ctx.answerCbQuery('Failed to send to Group', { show_alert: true });
       await ctx.reply(
         `❌ Could not post to Group: <code>${escapeHtml(err.message)}</code>`,
         { parse_mode: 'HTML' }
@@ -939,6 +1006,21 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
         supportUsername: supportUser,
         sendTxtDocument: res.allCredentials.length >= 3,
       });
+
+      const grpId = db.getSetting('linked_group_id', '');
+      const autoFeed = db.getSetting('auto_post_sales_group', 'true') !== 'false';
+      if (grpId && autoFeed && res.order.status === 'COMPLETED') {
+        await postLiveSaleToGroup({
+          telegram: ctx.telegram,
+          groupChatId: grpId,
+          botUsername: ctx.botInfo?.username || '',
+          channelInviteUrl: db.getSetting('channel_invite_url', ''),
+          order: res.order,
+          totalPurchases: db.getCompletedOrderCount(),
+          buyerFirstName: null,
+          buyerUsername: res.order.username || null,
+        });
+      }
 
       await ctx.answerCbQuery('Order fulfilled & delivered!');
       await ctx.reply(

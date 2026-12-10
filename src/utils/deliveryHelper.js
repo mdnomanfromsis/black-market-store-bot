@@ -36,41 +36,56 @@ function buildMainReplyKeyboard(isAdminUser = false) {
   return Markup.keyboard(rows).resize();
 }
 
-function maskBuyerDisplay(firstName, username) {
+function maskBuyerIdDisplay(telegramId, firstName, username) {
+  const idStr = String(telegramId || '').replace(/\D/g, '');
+  if (idStr.length >= 5) {
+    return `${idStr.slice(0, 3)}***${idStr.slice(-2)}`;
+  }
   const raw = String(username || firstName || 'Buyer').replace(/[^A-Za-z0-9_]/g, '');
   if (raw.length <= 2) return `${raw[0] || 'U'}***`;
   return `${raw.slice(0, 2)}***${raw.slice(-1)}`;
 }
 
-async function postLiveSaleToGroup({
-  telegram,
-  groupChatId,
+function getServiceInfoForProduct(productId, productName) {
+  const pid = String(productId || '').toLowerCase();
+  const pname = String(productName || '');
+  if (pid.includes('ultra') || pname.toLowerCase().includes('ultra')) {
+    return { icon: '💎', serviceName: 'Google Gemini' };
+  }
+  if (pid.includes('18m') || pname.includes('18')) {
+    return { icon: '✨', serviceName: 'Google AI' };
+  }
+  return { icon: '⚡', serviceName: 'Google AI' };
+}
+
+function buildPurchaseNotificationCard({
+  productId,
+  productName,
+  buyerMasked,
+  orderCode,
+  quantity,
+  totalPurchases,
   botUsername,
   channelInviteUrl,
-  order,
-  paymentSource,
-  buyerFirstName,
-  buyerUsername,
+  isDemo = false,
 }) {
-  if (!groupChatId) return;
-  const maskedBuyer = maskBuyerDisplay(buyerFirstName, buyerUsername);
-  const methodDisplay =
-    paymentSource === 'WALLET_BALANCE'
-      ? 'Account Balance'
-      : String(paymentSource || '').startsWith('USDT_')
-        ? `USDT (${String(paymentSource).replace('USDT_', '')})`
-        : 'Binance Pay';
+  const { icon, serviceName } = getServiceInfoForProduct(productId, productName);
+  const headerLine = isDemo
+    ? `🧪 <b>New Purchase! [DEMO PREVIEW]</b>`
+    : `🎉 <b>New Purchase!</b>`;
+
+  const totalLine = isDemo
+    ? `📈 <b>Total Purchase!:</b> ${Number(totalPurchases || 0)} <i>(Demo Sample)</i>`
+    : `📈 <b>Total Purchase!:</b> ${Math.max(1, Number(totalPurchases || 1))}`;
 
   const html =
-    `🖤 <b>BLACK MARKET — ORDER COMPLETED</b>\n\n` +
-    `<blockquote>` +
-    `✅ <b>Status:</b> Verified &amp; Processed\n` +
-    `📦 <b>Package:</b> <b>${escapeHtml(order.product_name)}</b>\n` +
-    `🔢 <b>Quantity:</b> <b>${order.quantity} Accounts</b>\n` +
-    `💰 <b>Amount:</b> <b>$${escapeHtml(order.total_usdt)} USDT</b>\n` +
-    `💳 <b>Payment:</b> ${escapeHtml(methodDisplay)}\n` +
-    `👤 <b>Buyer:</b> <code>${escapeHtml(maskedBuyer)}</code>` +
-    `</blockquote>`;
+    `<blockquote>${headerLine}\n\n` +
+    `${icon} <b>Service:</b> ${escapeHtml(serviceName)}\n` +
+    `👤 <b>By:</b> (<code>${escapeHtml(buyerMasked)}</code>)\n` +
+    `🛍️ <b>Plan:</b> ${escapeHtml(productName)}\n` +
+    `🏷️ <b>Order No.:</b> <code>${escapeHtml(orderCode)}</code>\n` +
+    `   <b>QTY:</b> ${Number(quantity)}\n` +
+    `${totalLine}</blockquote>`;
 
   const btnRow = [];
   if (botUsername) {
@@ -80,10 +95,77 @@ async function postLiveSaleToGroup({
     btnRow.push(Markup.button.url('📢 Official Channel', channelInviteUrl));
   }
 
+  return {
+    html,
+    keyboard: btnRow.length > 0 ? Markup.inlineKeyboard([btnRow]) : {},
+  };
+}
+
+function buildRandomDemoPurchaseCard({
+  products,
+  realCompletedCount = 0,
+  botUsername = '',
+  channelInviteUrl = '',
+}) {
+  const activeList = Array.isArray(products) && products.length > 0 ? products : [
+    { id: 'pro_12m', name: 'Google AI Pro — 12 Months', min_qty: 5 },
+    { id: 'pro_18m', name: 'Google AI Pro — 18 Months', min_qty: 5 },
+    { id: 'ultra_1m', name: 'Gemini Ultra — 1 Month', min_qty: 2 },
+  ];
+  const picked = activeList[Math.floor(Math.random() * activeList.length)];
+  const qtyPool =
+    Number(picked.min_qty) <= 2 ? [2, 3, 4, 5, 10] : [5, 6, 8, 10, 11, 15, 20];
+  const qty = qtyPool[Math.floor(Math.random() * qtyPool.length)];
+
+  const randPrefix = String(100 + Math.floor(Math.random() * 899));
+  const randSuffix = String(10 + Math.floor(Math.random() * 89));
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let randCode = 'DEMO-';
+  for (let i = 0; i < 8; i++) {
+    randCode += chars[Math.floor(Math.random() * chars.length)];
+  }
+
+  return buildPurchaseNotificationCard({
+    productId: picked.id,
+    productName: picked.name,
+    buyerMasked: `${randPrefix}***${randSuffix}`,
+    orderCode: randCode,
+    quantity: qty,
+    totalPurchases: realCompletedCount,
+    botUsername,
+    channelInviteUrl,
+    isDemo: true,
+  });
+}
+
+async function postLiveSaleToGroup({
+  telegram,
+  groupChatId,
+  botUsername,
+  channelInviteUrl,
+  order,
+  totalPurchases,
+  buyerFirstName,
+  buyerUsername,
+}) {
+  if (!groupChatId || !order) return;
+  const buyerMasked = maskBuyerIdDisplay(order.telegram_id, buyerFirstName, buyerUsername);
+  const card = buildPurchaseNotificationCard({
+    productId: order.product_id,
+    productName: order.product_name,
+    buyerMasked,
+    orderCode: order.order_code,
+    quantity: order.quantity,
+    totalPurchases: totalPurchases || 1,
+    botUsername,
+    channelInviteUrl,
+    isDemo: false,
+  });
+
   try {
-    await telegram.sendMessage(groupChatId, html, {
+    await telegram.sendMessage(groupChatId, card.html, {
       parse_mode: 'HTML',
-      ...(btnRow.length > 0 ? Markup.inlineKeyboard([btnRow]) : {}),
+      ...card.keyboard,
     });
   } catch (_) {}
 }
@@ -200,6 +282,8 @@ module.exports = {
   buildMainReplyKeyboard,
   buildDeliveryTxtBuffer,
   sendDeliveredAccountsToChat,
+  buildPurchaseNotificationCard,
+  buildRandomDemoPurchaseCard,
   postLiveSaleToGroup,
   notifyAllAdmins,
 };

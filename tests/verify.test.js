@@ -203,7 +203,11 @@ test('Black Market Bot Handlers & Copy Buttons wire up cleanly', () => {
   const { Telegraf, Markup } = require('telegraf');
   const { registerUserHandlers } = require('../src/handlers/userHandlers');
   const { registerAdminHandlers } = require('../src/handlers/adminHandlers');
-  const { copyTextButton } = require('../src/utils/deliveryHelper');
+  const {
+    copyTextButton,
+    buildPurchaseNotificationCard,
+    buildRandomDemoPurchaseCard,
+  } = require('../src/utils/deliveryHelper');
 
   const db = new StoreDatabase(':memory:');
   const binancePay = new BinancePayService({
@@ -227,6 +231,31 @@ test('Black Market Bot Handlers & Copy Buttons wire up cleanly', () => {
     text: '📋 Copy ID',
     copy_text: { text: '1278406017' },
   });
+
+  // Real verified purchase card uses clean quote style
+  const realCard = buildPurchaseNotificationCard({
+    productId: 'ultra_1m',
+    productName: 'Gemini Ultra — 1 Month',
+    buyerMasked: '892***71',
+    orderCode: 'BM-9A8B7C',
+    quantity: 2,
+    totalPurchases: 7,
+    botUsername: 'black_market_LXD_bot',
+    isDemo: false,
+  });
+  assert.ok(realCard.html.includes('🎉 <b>New Purchase!</b>'));
+  assert.ok(!realCard.html.includes('DEMO PREVIEW'));
+  assert.ok(realCard.html.includes('Gemini Ultra — 1 Month'));
+  assert.ok(realCard.html.includes('892***71'));
+
+  // Demo card is always explicitly labeled [DEMO PREVIEW] and picks from the 3 plans
+  const demoCard = buildRandomDemoPurchaseCard({
+    products: db.getProducts(true),
+    realCompletedCount: 0,
+    botUsername: 'black_market_LXD_bot',
+  });
+  assert.ok(demoCard.html.includes('[DEMO PREVIEW]'));
+  assert.ok(demoCard.html.includes('DEMO-'));
 
   db.close();
 });
