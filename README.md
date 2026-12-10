@@ -1,6 +1,6 @@
 # 🖤 Black Market — Official Telegram Store Bot
 
-High-speed **Node.js (Telegraf + SQLite)** Telegram Store Bot for selling **Google AI Pro — 18 Months** and **Google AI Pro — 12 Months** with **Binance ID Pay** & **All-Network USDT Auto-Verification**.
+High-speed **Node.js (Telegraf + SQLite)** Telegram Store Bot for selling **Google AI Pro — 18 Months**, **Google AI Pro — 12 Months**, and **Gemini Ultra — 1 Month** with **Binance ID Pay**, **Bybit ID Pay**, & **All-Network USDT Auto-Verification** (**BSC/BEP20 via Bybit**, all other networks via **Binance**).
 
 ## 📦 Packages & Pricing Tiers
 

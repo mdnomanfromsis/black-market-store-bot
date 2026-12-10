@@ -71,7 +71,7 @@ function sanitizeSubmittedTxId(rawInput) {
 
   cleaned = cleaned
     .replace(
-      /^(?:binance\s*pay\s*)?(?:order\s*id|transaction\s*hash|transaction\s*id|tx\s*hash|txhash|trx\s*id|tx\s*id|txid|hash|order|id)\s*[:#\-]?\s*/i,
+      /^(?:(?:binance(?:\s*pay)?|bybit)\s*)?(?:internal\s*transfer|transfer\s*id|order\s*id|transaction\s*hash|transaction\s*id|tx\s*hash|txhash|trx\s*id|tx\s*id|txid|hash|order|id)\s*[:#\-]?\s*/i,
       ''
     )
     .trim();
@@ -738,6 +738,7 @@ class BinancePayService {
 
 module.exports = {
   BinancePayService,
+  NETWORK_PRIORITY,
   normalizeLookupKey,
   sanitizeSubmittedTxId,
 };

@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { Telegraf } = require('telegraf');
 const config = require('./config');
 const { StoreDatabase } = require('./db/database');
-const { BybitPayService } = require('./services/bybitPay');
+const { HybridPayService } = require('./services/hybridPay');
 const { registerUserHandlers } = require('./handlers/userHandlers');
 const { registerAdminHandlers } = require('./handlers/adminHandlers');
 
@@ -38,19 +38,34 @@ function createBotApp() {
     config.adminIds.add(Number(dynId));
   }
 
-  const binancePay = new BybitPayService({
-    getCredentials: () => ({
-      payId: db.getSetting('binance_pay_id', config.bybit.uid),
-      apiKey: config.bybit.apiKey || db.getSetting('binance_api_key', ''),
-      apiSecret: config.bybit.apiSecret || db.getSetting('binance_api_secret', ''),
-      baseUrl: config.bybit.baseUrl,
+  // Restore Binance Pay ID if an earlier Bybit-only deploy overwrote binance_pay_id with BYBIT_UID
+  if (
+    config.binance.payId &&
+    (!db.getSetting('binance_pay_id', '') ||
+      db.getSetting('binance_pay_id', '') === config.bybit.uid)
+  ) {
+    db.setSetting('binance_pay_id', config.binance.payId);
+  }
+  if (config.bybit.uid && !db.getSetting('bybit_uid', '')) {
+    db.setSetting('bybit_uid', config.bybit.uid);
+  }
+
+  const binancePay = new HybridPayService({
+    getBinanceCredentials: () => ({
+      payId: db.getSetting('binance_pay_id', config.binance.payId),
+      apiKey: config.binance.apiKey || db.getSetting('binance_api_key', ''),
+      apiSecret: config.binance.apiSecret || db.getSetting('binance_api_secret', ''),
+      baseUrl: config.binance.baseUrl,
       strictNoteMatch: db.getSetting('strict_note_match', 'false') === 'true',
       enableOnchainDepositCheck: db.getSetting('enable_onchain_deposit', 'true') === 'true',
     }),
+    getBybitCredentials: () => ({
+      uid: db.getSetting('bybit_uid', config.bybit.uid),
+      apiKey: config.bybit.apiKey || db.getSetting('bybit_api_key', ''),
+      apiSecret: config.bybit.apiSecret || db.getSetting('bybit_api_secret', ''),
+      baseUrl: config.bybit.baseUrl,
+    }),
   });
-
-  // Bybit UID is the single source of truth for 'Bybit ID Pay'
-  if (config.bybit.uid) db.setSetting('binance_pay_id', config.bybit.uid);
 
   const bot = new Telegraf(config.botToken, {
     telegram: {
@@ -216,7 +231,8 @@ function startHttpServer({ port, bot, binancePay, botUsername, webhookSecret, us
         service: 'black-market-store-bot',
         bot: `@${botUsername}`,
         mode: useWebhook ? 'webhook' : 'polling',
-        binanceClockOffsetMs: binancePay.timeOffsetMs,
+        binanceClockOffsetMs: binancePay.binance?.timeOffsetMs ?? binancePay.timeOffsetMs,
+        bybitClockOffsetMs: binancePay.bybit?.timeOffsetMs ?? 0,
         uptimeSec: Math.round(process.uptime()),
       });
       res.writeHead(200, {

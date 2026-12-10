@@ -29,8 +29,14 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
   }
 
   function hasBinanceApiConfigured(s) {
-    const k = config.bybit.apiKey || s.binance_api_key;
-    const sec = config.bybit.apiSecret || s.binance_api_secret;
+    const k = config.binance?.apiKey || s.binance_api_key;
+    const sec = config.binance?.apiSecret || s.binance_api_secret;
+    return Boolean(k && sec);
+  }
+
+  function hasBybitApiConfigured(s) {
+    const k = config.bybit?.apiKey || s.bybit_api_key;
+    const sec = config.bybit?.apiSecret || s.bybit_api_secret;
     return Boolean(k && sec);
   }
 
@@ -40,9 +46,11 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
     const products = db.getProducts(false);
     const storeStatus = s.store_active !== 'false' ? '🟢 Active' : '🔴 Paused';
     const strictNote = s.strict_note_match === 'true' ? 'ON' : 'OFF';
-    const payId = s.binance_pay_id || config.binance.payId || 'Not Set';
+    const payId = s.binance_pay_id || config.binance?.payId || 'Not Set';
+    const bybitUid = s.bybit_uid || config.bybit?.uid || 'Not Set';
     const support = s.support_username || config.supportUsername || 'Not Set';
-    const apiReady = hasBinanceApiConfigured(s) ? '🟢 Configured' : '🔴 Not Set';
+    const binanceReady = hasBinanceApiConfigured(s) ? '🟢 Live' : '🔴 Not Set';
+    const bybitReady = hasBybitApiConfigured(s) ? '🟢 Live' : '🔴 Not Set';
 
     const awaitingWarn =
       stats.awaitingStockOrders > 0
@@ -78,8 +86,8 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
       `⚙️ <b>Pricing &amp; Config:</b>\n` +
       `${prodPricingLines}\n` +
       `• <b>Status:</b> ${storeStatus}\n` +
-      `• <b>Bybit ID Pay ID:</b> <code>${escapeHtml(payId)}</code>\n` +
-      `• <b>Bybit API + All USDT Nets:</b> ${apiReady} (Note: ${strictNote})\n` +
+      `• <b>Binance Pay ID:</b> <code>${escapeHtml(payId)}</code> (${binanceReady}, Note: ${strictNote})\n` +
+      `• <b>Bybit UID + BSC:</b> <code>${escapeHtml(bybitUid)}</code> (${bybitReady})\n` +
       `• <b>Support:</b> @${escapeHtml(support.replace(/^@+/, ''))}`;
 
     const keyboard = Markup.inlineKeyboard([
@@ -97,10 +105,10 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
       ],
       [
         Markup.button.callback('💲 Edit Package Prices', 'admin:pricing_menu'),
-        Markup.button.callback('🏦 Bybit & Security', 'admin:security_menu'),
+        Markup.button.callback('🏦 Payments & Security', 'admin:security_menu'),
       ],
       [
-        Markup.button.callback('🔌 Test Bybit API', 'admin:test_binance'),
+        Markup.button.callback('🔌 Test Payment APIs', 'admin:test_binance'),
         Markup.button.callback('🔍 Lookup Order / TxID', 'admin:lookup'),
       ],
       [Markup.button.callback('🔄 Refresh Dashboard', 'admin:home')],
@@ -428,7 +436,7 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
       `──────────────────────\n` +
       `${cards}\n\n` +
       `<blockquote>⚡ <b>24/7 Instant Automated Delivery</b>\n` +
-      `💳 <b>Auto-Pay:</b> Bybit UID &amp; All-Network USDT</blockquote>\n\n` +
+      `💳 <b>Auto-Pay:</b> Binance Pay, Bybit UID &amp; All-Network USDT</blockquote>\n\n` +
       `👇 <b>Tap below to order instantly via our automated store bot:</b>`;
 
     const rows = [];
@@ -804,18 +812,26 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
     const prompts = {
       support:
         '💬 Enter your <b>Support Telegram Username</b> without @ (e.g. <code>BlackMarketSupport</code>):',
-      pay_id: '🏦 Enter your <b>Bybit UID</b> (e.g. <code>1278406017</code>):',
+      pay_id: '🟡 Enter your <b>Binance Pay ID / Binance UID</b> (e.g. <code>1278406017</code>):',
+      bybit_uid: '🟠 Enter your <b>Bybit UID</b> (e.g. <code>241960310</code>):',
       pay_name: '🏷️ Enter your <b>Merchant Display Name</b>:',
       binance_keys:
+        '🔑 <b>Set Read-Only Binance API Key &amp; Secret</b>\n\n' +
+        'Send your <b>Binance API Key</b> and <b>API Secret</b> separated by a space or newline:\n' +
+        '<code>YOUR_API_KEY YOUR_API_SECRET</code>\n\n' +
+        '🔒 <i>Your message is automatically deleted from chat immediately after saving!</i>',
+      bybit_keys:
         '🔑 <b>Set Read-Only Bybit API Key &amp; Secret</b>\n\n' +
-        'Send your <b>API Key</b> and <b>API Secret</b> separated by a space or newline:\n' +
+        'Send your <b>Bybit API Key</b> and <b>API Secret</b> separated by a space or newline:\n' +
         '<code>YOUR_API_KEY YOUR_API_SECRET</code>\n\n' +
         '🔒 <i>Your message is automatically deleted from chat immediately after saving!</i>',
     };
     if (!prompts[field]) return;
 
     sessions.set(ctx.from.id, { step: 'ADMIN_EDIT_SETTING', field });
-    const backTarget = ['pay_id', 'pay_name', 'binance_keys'].includes(field)
+    const backTarget = ['pay_id', 'bybit_uid', 'pay_name', 'binance_keys', 'bybit_keys'].includes(
+      field
+    )
       ? 'admin:security_menu'
       : 'admin:pricing_menu';
 
@@ -826,45 +842,55 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
     );
   });
 
-  // ---- BINANCE & SECURITY MENU ----
+  // ---- BINANCE + BYBIT & SECURITY MENU ----
   function renderSecurityMenu() {
     const s = db.getAllSettings();
     const strictNote = s.strict_note_match === 'true';
     const onchain = s.enable_onchain_deposit === 'true';
-    const payId = s.binance_pay_id || config.binance.payId || 'Not Set';
-    const payName = s.binance_pay_name || config.binance.payName || 'Black Market';
-    const hasApi = hasBinanceApiConfigured(s);
+    const payId = s.binance_pay_id || config.binance?.payId || 'Not Set';
+    const bybitUid = s.bybit_uid || config.bybit?.uid || 'Not Set';
+    const payName = s.binance_pay_name || config.binance?.payName || 'Black Market';
+    const hasBinance = hasBinanceApiConfigured(s);
+    const hasBybit = hasBybitApiConfigured(s);
 
     const html =
-      `🏦 <b>BYBIT PAY &amp; SECURITY SETTINGS</b>\n` +
+      `🏦 <b>BINANCE + BYBIT PAY &amp; SECURITY SETTINGS</b>\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n` +
-      `• <b>Bybit UID:</b> <code>${escapeHtml(payId)}</code>\n` +
+      `• <b>Binance Pay ID:</b> <code>${escapeHtml(payId)}</code>\n` +
+      `• <b>Binance API (ID Pay + Non-BSC USDT):</b> ${hasBinance ? '🟢 Configured & Ready' : '🔴 Not set yet'}\n` +
+      `• <b>Bybit UID:</b> <code>${escapeHtml(bybitUid)}</code>\n` +
+      `• <b>Bybit API (UID Pay + USDT BSC):</b> ${hasBybit ? '🟢 Configured & Ready' : '🔴 Not set yet'}\n` +
       `• <b>Merchant Name:</b> ${escapeHtml(payName)}\n` +
-      `• <b>Read-Only API Key:</b> ${hasApi ? '🟢 Configured & Ready' : '🔴 Not set yet'}\n` +
       `• <b>Strict Order Note Check:</b> <b>${strictNote ? '🟢 ON' : '⚪ OFF (Cross-Order Protected)'}</b>\n` +
       `• <b>All-Network USDT Deposits:</b> <b>${onchain ? '🟢 ON' : '⚪ OFF'}</b>`;
 
     const keyboard = Markup.inlineKeyboard([
       [
-        Markup.button.callback('🏦 Set Bybit UID', 'admin:set:pay_id'),
-        Markup.button.callback('🏷️ Set Merchant Name', 'admin:set:pay_name'),
+        Markup.button.callback('🟡 Set Binance Pay ID', 'admin:set:pay_id'),
+        Markup.button.callback('🟠 Set Bybit UID', 'admin:set:bybit_uid'),
       ],
-      [Markup.button.callback('🔑 Set Bybit API Key & Secret', 'admin:set:binance_keys')],
       [
+        Markup.button.callback('🔑 Set Binance API Keys', 'admin:set:binance_keys'),
+        Markup.button.callback('🔑 Set Bybit API Keys', 'admin:set:bybit_keys'),
+      ],
+      [
+        Markup.button.callback('🏷️ Set Merchant Name', 'admin:set:pay_name'),
         Markup.button.callback(
           `📝 Strict Note: ${strictNote ? 'ON' : 'OFF'}`,
           'admin:toggle_strict_note'
         ),
+      ],
+      [
         Markup.button.callback(
           `⛓️ USDT Networks: ${onchain ? 'ON' : 'OFF'}`,
           'admin:toggle_onchain'
         ),
+        Markup.button.callback('🔌 Test Both APIs', 'admin:test_binance'),
       ],
       [
-        Markup.button.callback('🔌 Test Bybit API', 'admin:test_binance'),
         Markup.button.callback('🚩 Security Audit Logs', 'admin:sec_logs'),
+        Markup.button.callback('🔙 Admin Dashboard', 'admin:home'),
       ],
-      [Markup.button.callback('🔙 Admin Dashboard', 'admin:home')],
     ]);
 
     return { html, keyboard };
@@ -898,19 +924,30 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
 
   bot.action('admin:test_binance', async (ctx) => {
     if (!ensureAdmin(ctx)) return;
-    await ctx.answerCbQuery('Testing Bybit API...');
+    await ctx.answerCbQuery('Testing Binance & Bybit APIs...');
 
     try {
       const diag = await binancePay.testConnection();
+      const binLine = diag.binance
+        ? diag.binance.ok
+          ? `🟢 <b>Binance API:</b> OK (${diag.binance.latencyMs} ms • Pay History + Non-BSC USDT Nets)`
+          : `🔴 <b>Binance API:</b> <code>${escapeHtml(diag.binance.error)}</code>`
+        : `🟢 <b>API Status:</b> OK (${diag.latencyMs} ms)`;
+      const bybLine = diag.bybit
+        ? diag.bybit.ok
+          ? `🟢 <b>Bybit API:</b> OK (${diag.bybit.latencyMs} ms • UID + BSC: <code>${escapeHtml(diag.bybit.bscAddress || '')}</code>)`
+          : `🔴 <b>Bybit API:</b> <code>${escapeHtml(diag.bybit.error)}</code>`
+        : '';
+
       await safeReplyOrEdit(
         ctx,
-        `✅ <b>BYBIT API CONNECTION SUCCESSFUL!</b>\n` +
+        `✅ <b>PAYMENT GATEWAY DIAGNOSTICS</b>\n` +
           `━━━━━━━━━━━━━━━━━━━━━━\n` +
-          `🟢 <b>Bybit Deposit Endpoint:</b> <code>GET /v5/asset/deposit/query-record</code>\n` +
-          `🌐 <b>Active USDT Networks:</b> <b>${diag.usdtNetworkCount || 0} Networks Live</b>\n` +
-          `⚡ <b>Response Latency:</b> ${diag.latencyMs} ms\n` +
-          `🕒 <b>Server Clock Drift Offset:</b> ${diag.clockOffsetMs} ms (Auto-Synced)\n` +
-          `📊 <b>Recent Pay Records Visible:</b> ${diag.recentTxCount}`,
+          `${binLine}\n` +
+          (bybLine ? `${bybLine}\n` : '') +
+          `🌐 <b>Combined USDT Networks:</b> <b>${diag.usdtNetworkCount || 0} Networks Live</b> (BSC via Bybit, others via Binance)\n` +
+          `⚡ <b>Total Check Time:</b> ${diag.latencyMs} ms\n` +
+          `🕒 <b>Server Clock Drift Offset:</b> ${diag.clockOffsetMs} ms (Auto-Synced)`,
         Markup.inlineKeyboard([
           [Markup.button.callback('🏦 Security Menu', 'admin:security_menu')],
           [Markup.button.callback('🔙 Admin Dashboard', 'admin:home')],
@@ -919,7 +956,7 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
     } catch (err) {
       await safeReplyOrEdit(
         ctx,
-        `❌ <b>BYBIT API TEST FAILED</b>\n\n<b>Error:</b> <code>${escapeHtml(err.message)}</code>`,
+        `❌ <b>PAYMENT API TEST FAILED</b>\n\n<b>Error:</b> <code>${escapeHtml(err.message)}</code>`,
         Markup.inlineKeyboard([
           [Markup.button.callback('🔁 Retry Test', 'admin:test_binance')],
           [Markup.button.callback('🔙 Admin Dashboard', 'admin:home')],
@@ -1041,7 +1078,7 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
     await safeReplyOrEdit(
       ctx,
       `🔍 <b>FORENSIC ORDER / PAYMENT LOOKUP</b>\n\n` +
-        `Paste an <b>Order Code</b> (e.g. <code>BM-8K4M2P</code>) OR a <b>Bybit Transfer ID / USDT TxHash</b> to inspect:`,
+        `Paste an <b>Order Code</b> (e.g. <code>BM-8K4M2P</code>) OR a <b>Binance Pay Order ID / Bybit Transfer ID / USDT TxHash</b> to inspect:`,
       Markup.inlineKeyboard([[Markup.button.callback('❌ Cancel', 'admin:home')]])
     );
   });
@@ -1186,6 +1223,8 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
             db.setSetting('support_username', clean);
           } else if (field === 'pay_id') {
             db.setSetting('binance_pay_id', text.replace(/\s+/g, ''));
+          } else if (field === 'bybit_uid') {
+            db.setSetting('bybit_uid', text.replace(/\s+/g, ''));
           } else if (field === 'pay_name') {
             db.setSetting('binance_pay_name', text.slice(0, 80));
           } else if (field === 'binance_keys') {
@@ -1194,10 +1233,20 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
             } catch (_) {}
             const tokens = text.split(/\s+/).filter(Boolean);
             if (tokens.length !== 2 || tokens[0].length < 16 || tokens[1].length < 16) {
-              throw new Error('Send exact API_KEY and API_SECRET separated by a space.');
+              throw new Error('Send exact Binance API_KEY and API_SECRET separated by a space.');
             }
             db.setSetting('binance_api_key', tokens[0]);
             db.setSetting('binance_api_secret', tokens[1]);
+          } else if (field === 'bybit_keys') {
+            try {
+              await ctx.deleteMessage();
+            } catch (_) {}
+            const tokens = text.split(/\s+/).filter(Boolean);
+            if (tokens.length !== 2 || tokens[0].length < 12 || tokens[1].length < 16) {
+              throw new Error('Send exact Bybit API_KEY and API_SECRET separated by a space.');
+            }
+            db.setSetting('bybit_api_key', tokens[0]);
+            db.setSetting('bybit_api_secret', tokens[1]);
           }
         } catch (err) {
           await ctx.reply(`❌ ${escapeHtml(err.message)} Please try again:`, { parse_mode: 'HTML' });
@@ -1205,7 +1254,9 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
         }
 
         sessions.delete(ctx.from.id);
-        const isSecField = ['pay_id', 'pay_name', 'binance_keys'].includes(field);
+        const isSecField = ['pay_id', 'bybit_uid', 'pay_name', 'binance_keys', 'bybit_keys'].includes(
+          field
+        );
         const view = isSecField ? renderSecurityMenu() : renderPricingAdminMenu();
         await ctx.reply(`✅ Setting updated!\n\n${view.html}`, {
           parse_mode: 'HTML',

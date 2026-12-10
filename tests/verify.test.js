@@ -258,3 +258,222 @@ test('Black Market Bot Handlers & Copy Buttons wire up cleanly', () => {
 
   db.close();
 });
+
+test('HybridPayService routes BSC + Bybit ID to Bybit and Binance ID + all other USDT nets to Binance', async () => {
+  const { HybridPayService } = require('../src/services/hybridPay');
+  const db = new StoreDatabase(':memory:');
+  const baseTime = 1765300000000;
+
+  const mockBinanceFetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname === '/api/v3/time') {
+      return { ok: true, status: 200, async json() { return { serverTime: baseTime }; } };
+    }
+    if (u.pathname === '/sapi/v1/capital/config/getall') {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return [
+            {
+              coin: 'USDT',
+              networkList: [
+                { network: 'TRX', name: 'Tron (TRC20)', depositEnable: true },
+                { network: 'BSC', name: 'BNB Smart Chain (BEP20) [BINANCE-SHOULD-BE-REPLACED]', depositEnable: true },
+                { network: 'SOL', name: 'Solana', depositEnable: true },
+              ],
+            },
+          ];
+        },
+      };
+    }
+    if (u.pathname === '/sapi/v1/capital/deposit/address') {
+      const net = u.searchParams.get('network');
+      if (net === 'BSC') throw new Error('BSC must NEVER be requested from Binance!');
+      return {
+        ok: true,
+        status: 200,
+        async json() { return { coin: 'USDT', address: `BINANCE_${net}_ADDR`, tag: '' }; },
+      };
+    }
+    if (u.pathname === '/sapi/v1/pay/transactions') {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            code: '000000',
+            data: [
+              {
+                orderId: '991122334455',
+                transactionId: 'BP_TX_1',
+                transactionTime: baseTime + 5000,
+                amount: '25.00',
+                currency: 'USDT',
+                receiverInfo: { binanceId: '1278406017' },
+                note: '',
+              },
+            ],
+          };
+        },
+      };
+    }
+    if (u.pathname === '/sapi/v1/capital/deposit/hisrec') {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return [
+            {
+              id: 'dep_trx_1',
+              coin: 'USDT',
+              network: 'TRX',
+              status: 1,
+              amount: '25.00',
+              txId: 'TRX_HASH_ABCDEF123456',
+              insertTime: baseTime + 8000,
+            },
+          ];
+        },
+      };
+    }
+    throw new Error(`Unexpected Binance URL: ${url}`);
+  };
+
+  const mockBybitFetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname === '/v5/market/time') {
+      return { ok: true, status: 200, async json() { return { retCode: 0, time: baseTime }; } };
+    }
+    if (u.pathname === '/v5/asset/deposit/query-address') {
+      assert.equal(u.searchParams.get('chainType'), 'BSC');
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            retCode: 0,
+            result: {
+              coin: 'USDT',
+              chains: [{ chain: 'BSC', chainType: 'BSC (BEP20)', addressDeposit: '0xBYBIT_BSC_ADDR', tagDeposit: '' }],
+            },
+          };
+        },
+      };
+    }
+    if (u.pathname === '/v5/asset/deposit/query-internal-record') {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            retCode: 0,
+            result: {
+              rows: [
+                {
+                  id: '7701',
+                  txID: 'Internal transfer BYBIT_UID_TX_999',
+                  coin: 'USDT',
+                  amount: '25',
+                  status: 2,
+                  fromMemberId: '111222333',
+                  // 10-digit seconds timestamp as returned by Bybit internal deposit endpoint!
+                  createdTime: String(Math.floor((baseTime + 6000) / 1000)),
+                },
+              ],
+            },
+          };
+        },
+      };
+    }
+    if (u.pathname === '/v5/asset/deposit/query-record') {
+      return {
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            retCode: 0,
+            result: {
+              rows: [
+                {
+                  coin: 'USDT',
+                  chain: 'BSC',
+                  amount: '25.00',
+                  txID: '0xbsc_tx_hash_987654321',
+                  status: 3,
+                  toAddress: '0xBYBIT_BSC_ADDR',
+                  successAt: String(baseTime + 9000),
+                },
+              ],
+            },
+          };
+        },
+      };
+    }
+    throw new Error(`Unexpected Bybit URL: ${url}`);
+  };
+
+  const hybrid = new HybridPayService({
+    getBinanceCredentials: () => ({ payId: '1278406017', apiKey: 'bk', apiSecret: 'bs' }),
+    getBybitCredentials: () => ({ uid: '241960310', apiKey: 'yk', apiSecret: 'ys' }),
+    binanceFetchImpl: mockBinanceFetch,
+    bybitFetchImpl: mockBybitFetch,
+  });
+
+  const nets = await hybrid.getUsdtDepositNetworks(true);
+  assert.deepEqual(nets.map((n) => `${n.network}:${n.provider}`), [
+    'TRX:BINANCE',
+    'BSC:BYBIT',
+    'SOL:BINANCE',
+  ]);
+
+  const bscAddr = await hybrid.getUsdtDepositAddress('BSC');
+  assert.equal(bscAddr.address, '0xBYBIT_BSC_ADDR');
+
+  const trxAddr = await hybrid.getUsdtDepositAddress('TRX');
+  assert.equal(trxAddr.address, 'BINANCE_TRX_ADDR');
+
+  // Verify all 4 order types
+  const mkOrd = (code, method, net = null, addr = null) => ({
+    order_code: code,
+    total_usdt: '25.00',
+    payment_method: method,
+    payment_network: net,
+    deposit_address: addr,
+    binance_created_ms: baseTime,
+  });
+
+  const vBinPay = await hybrid.verifyOrderPayment({
+    order: mkOrd('BM-TEST01', 'BINANCE_PAY'),
+    rawSubmittedId: '991122334455',
+    isTxAlreadyUsed: () => false,
+  });
+  assert.equal(vBinPay.verified, true);
+  assert.equal(vBinPay.proof.source, 'BINANCE_PAY');
+
+  const vBybPay = await hybrid.verifyOrderPayment({
+    order: mkOrd('BM-TEST02', 'BYBIT_PAY'),
+    rawSubmittedId: 'BYBIT_UID_TX_999',
+    isTxAlreadyUsed: () => false,
+  });
+  assert.equal(vBybPay.verified, true);
+  assert.equal(vBybPay.proof.source, 'BYBIT_UID');
+
+  const vBybBsc = await hybrid.verifyOrderPayment({
+    order: mkOrd('BM-TEST03', 'USDT_CHAIN', 'BSC', '0xBYBIT_BSC_ADDR'),
+    rawSubmittedId: '0xbsc_tx_hash_987654321',
+    isTxAlreadyUsed: () => false,
+  });
+  assert.equal(vBybBsc.verified, true);
+  assert.equal(vBybBsc.proof.source, 'USDT_BSC_BYBIT');
+
+  const vBinTrx = await hybrid.verifyOrderPayment({
+    order: mkOrd('BM-TEST04', 'USDT_CHAIN', 'TRX', 'BINANCE_TRX_ADDR'),
+    rawSubmittedId: 'TRX_HASH_ABCDEF123456',
+    isTxAlreadyUsed: () => false,
+  });
+  assert.equal(vBinTrx.verified, true);
+  assert.equal(vBinTrx.proof.source, 'USDT_TRX');
+
+  db.close();
+});

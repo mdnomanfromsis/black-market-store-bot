@@ -187,6 +187,7 @@ class StoreDatabase {
       store_title: 'BLACK MARKET',
       binance_pay_id: this.defaultConfig?.binance?.payId || '',
       binance_pay_name: this.defaultConfig?.binance?.payName || 'Black Market',
+      bybit_uid: this.defaultConfig?.bybit?.uid || '241960310',
       support_username: this.defaultConfig?.supportUsername || '',
       group_invite_url: 'https://t.me/+jzDRZLuyZCA0OWM1',
       channel_invite_url: 'https://t.me/+7hGw5Gwa8DM0YTc9',
@@ -217,6 +218,9 @@ class StoreDatabase {
     }
     if (this.defaultConfig?.binance?.payId && !this.getSetting('binance_pay_id')) {
       this.setSetting('binance_pay_id', this.defaultConfig.binance.payId);
+    }
+    if (this.defaultConfig?.bybit?.uid && !this.getSetting('bybit_uid')) {
+      this.setSetting('bybit_uid', this.defaultConfig.bybit.uid);
     }
     if (this.defaultConfig?.supportUsername && !this.getSetting('support_username')) {
       this.setSetting('support_username', this.defaultConfig.supportUsername);
