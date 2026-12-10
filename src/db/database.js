@@ -188,6 +188,13 @@ class StoreDatabase {
       binance_pay_id: this.defaultConfig?.binance?.payId || '',
       binance_pay_name: this.defaultConfig?.binance?.payName || 'Black Market',
       support_username: this.defaultConfig?.supportUsername || '',
+      group_invite_url: 'https://t.me/+jzDRZLuyZCA0OWM1',
+      channel_invite_url: 'https://t.me/+7hGw5Gwa8DM0YTc9',
+      linked_group_id: '',
+      linked_group_title: '',
+      linked_channel_id: '',
+      linked_channel_title: '',
+      auto_post_sales_group: 'true',
       strict_note_match: this.defaultConfig?.binance?.strictNoteMatch ? 'true' : 'false',
       enable_onchain_deposit: 'true',
       store_active: 'true',
@@ -202,6 +209,12 @@ class StoreDatabase {
 
     this._loadSettingsCache();
 
+    if (!this.getSetting('group_invite_url')) {
+      this.setSetting('group_invite_url', 'https://t.me/+jzDRZLuyZCA0OWM1');
+    }
+    if (!this.getSetting('channel_invite_url')) {
+      this.setSetting('channel_invite_url', 'https://t.me/+7hGw5Gwa8DM0YTc9');
+    }
     if (this.defaultConfig?.binance?.payId && !this.getSetting('binance_pay_id')) {
       this.setSetting('binance_pay_id', this.defaultConfig.binance.payId);
     }
@@ -214,28 +227,9 @@ class StoreDatabase {
     const now = Date.now();
     const initialProducts = [
       {
-        id: 'pro_18m',
-        name: 'Google AI Pro — 18 Months',
-        short_name: 'Google AI Pro (18M)',
-        duration_label: '18 Months',
-        description:
-          'Google AI Pro 18 Months Subscription\n' +
-          'Gemini Pro Advanced Models & Google Antigravity\n' +
-          '2 TB Cloud Storage (Drive, Gmail & Photos)\n' +
-          'Gemini in Gmail, Docs, Vids & NotebookLM Plus\n' +
-          'Full 18-Month Validity • Instant Account Delivery',
-        min_qty: 5,
-        bulk_min_qty: 11,
-        max_qty: 100000,
-        standard_price_usdt: '6.00',
-        bulk_price_usdt: '4.00',
-        is_active: 1,
-        sort_order: 1,
-      },
-      {
         id: 'pro_12m',
         name: 'Google AI Pro — 12 Months',
-        short_name: 'Google AI Pro (12M)',
+        short_name: 'AI Pro (12M)',
         duration_label: '12 Months',
         description:
           'Google AI Pro 12 Months Subscription\n' +
@@ -249,7 +243,49 @@ class StoreDatabase {
         standard_price_usdt: '5.00',
         bulk_price_usdt: '3.00',
         is_active: 1,
+        sort_order: 1,
+      },
+      {
+        id: 'pro_18m',
+        name: 'Google AI Pro — 18 Months',
+        short_name: 'AI Pro (18M)',
+        duration_label: '18 Months',
+        description:
+          'Google AI Pro 18 Months Subscription\n' +
+          'Gemini Pro Advanced Models & Google Antigravity\n' +
+          '2 TB Cloud Storage (Drive, Gmail & Photos)\n' +
+          'Gemini in Gmail, Docs, Vids & NotebookLM Plus\n' +
+          'Full 18-Month Validity • Instant Account Delivery',
+        min_qty: 5,
+        bulk_min_qty: 11,
+        max_qty: 100000,
+        standard_price_usdt: '6.00',
+        bulk_price_usdt: '4.00',
+        is_active: 1,
         sort_order: 2,
+      },
+      {
+        id: 'ultra_1m',
+        name: 'Gemini Ultra — 1 Month',
+        short_name: 'Gemini Ultra (1M)',
+        duration_label: '1 Month',
+        description:
+          '20x higher usage limits in Gemini app than Pro plan\n' +
+          '30 TB Google Storage & early access to new innovations\n' +
+          'Google Flow & Google Flow Music\n' +
+          'Google Search (Gemini 4 Carbon, Nano Banana 3)\n' +
+          'Gemini in Gmail, Docs, Vids & Android Studio\n' +
+          'Gemini Notebook & Google Antigravity (Opus 5.5)\n' +
+          'Google AI Studio & Project Genie (Genie 3)\n' +
+          'Developer Program Premium & Colab (1,000 CU/mo)\n' +
+          'YouTube Premium • Family & Google Home Premium',
+        min_qty: 2,
+        bulk_min_qty: 5,
+        max_qty: 100000,
+        standard_price_usdt: '35.00',
+        bulk_price_usdt: '22.00',
+        is_active: 1,
+        sort_order: 3,
       },
     ];
 
@@ -277,6 +313,14 @@ class StoreDatabase {
         p.sort_order,
         now
       );
+    }
+
+    // Migrate existing v1 DB ordering so 12M is 1st, 18M is 2nd, Ultra 1M is 3rd
+    if (this.getSetting('bm_v2_3products_migrated', '') !== 'true') {
+      this.db.prepare("UPDATE products SET sort_order = 1, short_name = 'AI Pro (12M)' WHERE id = 'pro_12m'").run();
+      this.db.prepare("UPDATE products SET sort_order = 2, short_name = 'AI Pro (18M)' WHERE id = 'pro_18m'").run();
+      this.db.prepare("UPDATE products SET sort_order = 3 WHERE id = 'ultra_1m'").run();
+      this.setSetting('bm_v2_3products_migrated', 'true');
     }
 
     this._loadProductsCache();

@@ -59,9 +59,51 @@ function createBotApp() {
 
   const sessions = new Map();
 
+  // Auto-discover Group & Channel numeric Chat IDs (-100...) when added or when posts/messages arrive
   bot.use(async (ctx, next) => {
+    const chat = ctx.chat || ctx.myChatMember?.chat || ctx.channelPost?.chat;
+    if (chat && chat.type === 'channel') {
+      const prevId = db.getSetting('linked_channel_id', '');
+      if (prevId !== String(chat.id)) {
+        db.setSetting('linked_channel_id', String(chat.id));
+        db.setSetting('linked_channel_title', String(chat.title || 'Official Channel'));
+      }
+      return;
+    }
+
+    if (chat && (chat.type === 'group' || chat.type === 'supergroup')) {
+      const prevId = db.getSetting('linked_group_id', '');
+      if (prevId !== String(chat.id)) {
+        db.setSetting('linked_group_id', String(chat.id));
+        db.setSetting('linked_group_title', String(chat.title || 'Official Group'));
+      }
+      return;
+    }
+
     if (!ctx.from || ctx.from.is_bot) return;
     if (ctx.chat && ctx.chat.type !== 'private') return;
+
+    // Allow Admin to link a private Channel in 1 second simply by forwarding any post from that Channel to the bot!
+    if (config.isAdmin(ctx.from.id) && ctx.message && !sessions.has(ctx.from.id)) {
+      const fwdChat =
+        ctx.message.forward_origin?.type === 'channel'
+          ? ctx.message.forward_origin.chat
+          : ctx.message.forward_from_chat?.type === 'channel'
+            ? ctx.message.forward_from_chat
+            : null;
+      if (fwdChat && fwdChat.id) {
+        db.setSetting('linked_channel_id', String(fwdChat.id));
+        db.setSetting('linked_channel_title', String(fwdChat.title || 'Official Channel'));
+        await ctx.reply(
+          `✅ <b>Channel Linked Automatically!</b>\n` +
+            `📢 <b>Title:</b> ${fwdChat.title || 'Channel'}\n` +
+            `🆔 <b>Chat ID:</b> <code>${fwdChat.id}</code>\n\n` +
+            `Open <code>/admin</code> → <b>📣 Channel &amp; Group</b> to post your clean Packages Card with 1 click!`,
+          { parse_mode: 'HTML' }
+        );
+        return;
+      }
+    }
 
     const user = db.upsertUser(ctx.from);
     if (user && user.is_banned === 1 && !config.isAdmin(ctx.from.id)) {
@@ -251,7 +293,7 @@ async function main() {
         await bot.telegram.setWebhook(webhookUrl, {
           secret_token: webhookSecret,
           max_connections: 100,
-          allowed_updates: ['message', 'callback_query'],
+          allowed_updates: ['message', 'callback_query', 'channel_post', 'my_chat_member'],
           drop_pending_updates: false,
         });
         console.log(`⚡ High-Speed Webhook active at ${webhookUrl}`);

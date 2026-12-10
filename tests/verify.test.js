@@ -39,10 +39,17 @@ function createMockFetch({ payTransactionsFn, depositsFn, serverTimeMs = 1765300
   };
 }
 
-test('Google AI Pro 18M & 12M Pricing Tiers (Min 5, 5-10 Standard, 11-Unlimited Bulk)', () => {
+test('All 3 Packages Order & Pricing Tiers (Pro 12M, Pro 18M, Gemini Ultra 1M)', () => {
   const db = new StoreDatabase(':memory:');
+  const allProducts = db.getProducts(true);
+  assert.deepEqual(
+    allProducts.map((p) => p.id),
+    ['pro_12m', 'pro_18m', 'ultra_1m']
+  );
+
   const p18 = db.getProduct('pro_18m');
   const p12 = db.getProduct('pro_12m');
+  const pUltra = db.getProduct('ultra_1m');
 
   // 18 Months: min 5, 5-10 = $6, 11-Unlimited = $4
   assert.throws(() => calculateProductPricing(4, p18), /Minimum order is 5 accounts/);
@@ -61,6 +68,15 @@ test('Google AI Pro 18M & 12M Pricing Tiers (Min 5, 5-10 Standard, 11-Unlimited 
   assert.equal(calculateProductPricing(11, p12).totalFormatted, '33.00');
   assert.equal(calculateProductPricing(11, p12).isBulk, true);
   assert.equal(calculateProductPricing(100, p12).totalFormatted, '300.00');
+
+  // Gemini Ultra 1 Month: min 2, 2-4 = $35, 5-Unlimited = $22
+  assert.throws(() => calculateProductPricing(1, pUltra), /Minimum order is 2 accounts/);
+  assert.equal(calculateProductPricing(2, pUltra).totalFormatted, '70.00');
+  assert.equal(calculateProductPricing(4, pUltra).totalFormatted, '140.00');
+  assert.equal(calculateProductPricing(4, pUltra).showBulkUpgradeTip, true);
+  assert.equal(calculateProductPricing(5, pUltra).totalFormatted, '110.00');
+  assert.equal(calculateProductPricing(5, pUltra).isBulk, true);
+  assert.equal(calculateProductPricing(10, pUltra).totalFormatted, '220.00');
 
   db.close();
 });

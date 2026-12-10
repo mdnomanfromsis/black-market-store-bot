@@ -27,14 +27,65 @@ function getSupportInlineButton(rawSupportUsername, label = '💬 Customer Suppo
 
 function buildMainReplyKeyboard(isAdminUser = false) {
   const rows = [
-    ['🛒 Buy Google AI Pro', '💰 My Balance'],
-    ['📊 Pricing Tiers', '📦 My Orders'],
-    ['💬 Customer Support'],
+    ['🛒 Products', '💰 My Balance'],
+    ['📦 My Orders', '💬 Customer Support'],
   ];
   if (isAdminUser) {
     rows.push(['🛡️ Admin Panel']);
   }
   return Markup.keyboard(rows).resize();
+}
+
+function maskBuyerDisplay(firstName, username) {
+  const raw = String(username || firstName || 'Buyer').replace(/[^A-Za-z0-9_]/g, '');
+  if (raw.length <= 2) return `${raw[0] || 'U'}***`;
+  return `${raw.slice(0, 2)}***${raw.slice(-1)}`;
+}
+
+async function postLiveSaleToGroup({
+  telegram,
+  groupChatId,
+  botUsername,
+  channelInviteUrl,
+  order,
+  paymentSource,
+  buyerFirstName,
+  buyerUsername,
+}) {
+  if (!groupChatId) return;
+  const maskedBuyer = maskBuyerDisplay(buyerFirstName, buyerUsername);
+  const methodDisplay =
+    paymentSource === 'WALLET_BALANCE'
+      ? 'Account Balance'
+      : String(paymentSource || '').startsWith('USDT_')
+        ? `USDT (${String(paymentSource).replace('USDT_', '')})`
+        : 'Binance Pay';
+
+  const html =
+    `🖤 <b>BLACK MARKET — ORDER COMPLETED</b>\n\n` +
+    `<blockquote>` +
+    `✅ <b>Status:</b> Verified &amp; Processed\n` +
+    `📦 <b>Package:</b> <b>${escapeHtml(order.product_name)}</b>\n` +
+    `🔢 <b>Quantity:</b> <b>${order.quantity} Accounts</b>\n` +
+    `💰 <b>Amount:</b> <b>$${escapeHtml(order.total_usdt)} USDT</b>\n` +
+    `💳 <b>Payment:</b> ${escapeHtml(methodDisplay)}\n` +
+    `👤 <b>Buyer:</b> <code>${escapeHtml(maskedBuyer)}</code>` +
+    `</blockquote>`;
+
+  const btnRow = [];
+  if (botUsername) {
+    btnRow.push(Markup.button.url('🛒 Order Now', `https://t.me/${botUsername}`));
+  }
+  if (channelInviteUrl && channelInviteUrl.startsWith('https://')) {
+    btnRow.push(Markup.button.url('📢 Official Channel', channelInviteUrl));
+  }
+
+  try {
+    await telegram.sendMessage(groupChatId, html, {
+      parse_mode: 'HTML',
+      ...(btnRow.length > 0 ? Markup.inlineKeyboard([btnRow]) : {}),
+    });
+  } catch (_) {}
 }
 
 function buildDeliveryTxtBuffer(order, credentials) {
@@ -149,5 +200,6 @@ module.exports = {
   buildMainReplyKeyboard,
   buildDeliveryTxtBuffer,
   sendDeliveredAccountsToChat,
+  postLiveSaleToGroup,
   notifyAllAdmins,
 };

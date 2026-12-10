@@ -13,6 +13,7 @@ const {
   buildMainReplyKeyboard,
   buildDeliveryTxtBuffer,
   sendDeliveredAccountsToChat,
+  postLiveSaleToGroup,
   notifyAllAdmins,
 } = require('../utils/deliveryHelper');
 
@@ -43,8 +44,19 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       binance_pay_id: s.binance_pay_id || config.binance.payId || '',
       binance_pay_name: s.binance_pay_name || config.binance.payName || 'Black Market',
       support_username: s.support_username || config.supportUsername || '',
+      group_invite_url: s.group_invite_url || 'https://t.me/+jzDRZLuyZCA0OWM1',
+      channel_invite_url: s.channel_invite_url || 'https://t.me/+7hGw5Gwa8DM0YTc9',
+      linked_group_id: s.linked_group_id || '',
+      auto_post_sales_group: s.auto_post_sales_group !== 'false',
       store_active: s.store_active !== 'false',
     };
+  }
+
+  function getProductIcon(productId) {
+    if (productId === 'pro_12m') return '⚡';
+    if (productId === 'pro_18m') return '✨';
+    if (productId === 'ultra_1m') return '💎';
+    return '📦';
   }
 
   function buildProductPriceRangeBlock(product) {
@@ -71,59 +83,43 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
 
     const walletBanner =
       wallet.balanceE8 > 0n
-        ? `<blockquote>👛 <b>Account Balance:</b> <b>$${escapeHtml(wallet.balanceUsdt)} USDT</b></blockquote>\n`
+        ? `\n<blockquote>👛 <b>Account Balance:</b> <b>$${escapeHtml(wallet.balanceUsdt)} USDT</b></blockquote>`
         : '';
 
     const statusBanner = !s.store_active
-      ? `\n<blockquote>⚠️ <b>Notice:</b> Store checkout is temporarily paused.</blockquote>\n`
+      ? `\n<blockquote>⚠️ <b>Notice:</b> Store checkout is temporarily paused.</blockquote>`
       : '';
-
-    const productSections = products
-      .map((p, idx) => {
-        const icon = idx === 0 ? '✨' : '⚡';
-        const minQ = Number(p.min_qty || 5);
-        const bulkMin = Number(p.bulk_min_qty || 11);
-        const stdMax = Math.max(minQ, bulkMin - 1);
-        const upper = isUnlimitedQty(p.max_qty) ? 'Unlimited' : `${p.max_qty}`;
-        return (
-          `${icon} <b>${escapeHtml(p.name)}</b>\n` +
-          `<blockquote>` +
-          `📌 <b>Minimum Order:</b> ${minQ} Accounts\n` +
-          `💵 <b>${minQ} – ${stdMax} Accounts:</b> $${escapeHtml(p.standard_price_usdt)} USDT / acc\n` +
-          `🔥 <b>${bulkMin} – ${upper}:</b> $${escapeHtml(p.bulk_price_usdt)} USDT / acc` +
-          `</blockquote>`
-        );
-      })
-      .join('\n\n');
 
     const html =
       `🖤 <b>${escapeHtml(s.store_title)} — OFFICIAL STORE</b>\n` +
       `──────────────────────\n` +
-      `${productSections}\n\n` +
-      `${walletBanner}` +
-      `<blockquote>⚡ <i>Instant 24/7 Auto-Delivery • Binance Pay &amp; USDT (All Networks)</i></blockquote>` +
-      `${statusBanner}`;
+      `<blockquote>⚡ <i>24/7 Instant Automated Delivery\n` +
+      `💳 Binance Pay &amp; All-Network USDT Auto-Verify</i></blockquote>` +
+      `${walletBanner}${statusBanner}\n\n` +
+      `👇 <b>Choose a package below:</b>`;
 
-    const buyRows = products.map((p, idx) => {
-      const icon = idx === 0 ? '✨' : '⚡';
-      return [
-        Markup.button.callback(
-          `🛒 ${icon} ${p.name} ($${p.bulk_price_usdt}–$${p.standard_price_usdt})`,
-          `buy:prod:${p.id}`
-        ),
-      ];
+    // Clean product buttons WITHOUT price or rules on the button labels
+    const buyRows = products.map((p) => {
+      const icon = getProductIcon(p.id);
+      return [Markup.button.callback(`${icon} ${p.name}`, `buy:prod:${p.id}`)];
     });
+
+    const communityRow = [];
+    if (s.channel_invite_url && s.channel_invite_url.startsWith('https://')) {
+      communityRow.push(Markup.button.url('📢 Channel', s.channel_invite_url));
+    }
+    if (s.group_invite_url && s.group_invite_url.startsWith('https://')) {
+      communityRow.push(Markup.button.url('💬 Group', s.group_invite_url));
+    }
 
     const inlineRows = [
       ...buyRows,
       [
-        Markup.button.callback('📊 Pricing Tiers', 'menu:pricing'),
         Markup.button.callback(`💰 My Balance ($${wallet.balanceUsdt})`, 'menu:balance'),
-      ],
-      [
         Markup.button.callback('📦 My Orders', 'menu:orders'),
-        getSupportInlineButton(s.support_username, '💬 Support'),
       ],
+      ...(communityRow.length > 0 ? [communityRow] : []),
+      [getSupportInlineButton(s.support_username, '👨‍💻 Customer Support')],
     ];
 
     return {
@@ -132,10 +128,8 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     };
   }
 
-  function renderProductPickerPayload() {
+  function renderProductPickerPayload(userId) {
     const s = getStoreViewSettings();
-    const products = db.getProducts(true);
-
     if (!s.store_active) {
       return {
         html:
@@ -147,43 +141,19 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
         ]),
       };
     }
-
-    const cards = products
-      .map((p, idx) => {
-        const icon = idx === 0 ? '✨' : '⚡';
-        return `${icon} <b>${escapeHtml(p.name)}</b>\n${buildProductPriceRangeBlock(p)}`;
-      })
-      .join('\n\n');
-
-    const html =
-      `🖤 <b>SELECT PACKAGE</b>\n` +
-      `──────────────────────\n` +
-      `${cards}\n\n` +
-      `👇 Choose a package below to select quantity:`;
-
-    const rows = products.map((p, idx) => [
-      Markup.button.callback(
-        `${idx === 0 ? '✨' : '⚡'} ${p.name}`,
-        `buy:prod:${p.id}`
-      ),
-    ]);
-    rows.push([Markup.button.callback('🏠 Back to Home', 'menu:home')]);
-
-    return {
-      html,
-      keyboard: Markup.inlineKeyboard(rows),
-    };
+    return renderHomePayload(userId);
   }
 
   function renderQuantityPickerPayload(productId) {
     const s = getStoreViewSettings();
-    if (!s.store_active) return renderProductPickerPayload();
+    if (!s.store_active) return renderProductPickerPayload(0);
 
     const product = db.getProduct(productId);
     if (!product || Number(product.is_active) !== 1) {
-      return renderProductPickerPayload();
+      return renderProductPickerPayload(0);
     }
 
+    const icon = getProductIcon(product.id);
     const minQ = Number(product.min_qty || 5);
     const bulkMin = Number(product.bulk_min_qty || 11);
     const rangeHint = isUnlimitedQty(product.max_qty)
@@ -191,14 +161,21 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       : `${minQ}–${product.max_qty}`;
 
     const html =
-      `✨ <b>${escapeHtml(product.name)}</b>\n` +
+      `${icon} <b>${escapeHtml(product.name)}</b>\n` +
+      `──────────────────────\n` +
+      `✅ <b>YOUR PLAN</b>\n` +
       `<blockquote>«${escapeHtml(product.description)}»</blockquote>\n\n` +
+      `💰 <b>PRICE &amp; ORDER RULES</b>\n` +
       `${buildProductPriceRangeBlock(product)}\n\n` +
       `Choose quantity (${rangeHint}):`;
 
-    // Clean 4-column number grid starting strictly from min_qty (5)
-    const candidateQtys = [
-      ...new Set([
+    let presetList;
+    if (minQ <= 2 && bulkMin <= 5) {
+      // e.g. Gemini Ultra 1 Month (Min 2, 2-4 std, 5-Unlimited bulk)
+      presetList = [2, 3, 4, 5, 10, 15, 20, 25];
+    } else {
+      // e.g. Google AI Pro 12M & 18M (Min 5, 5-10 std, 11-Unlimited bulk)
+      presetList = [
         minQ,
         minQ + 1,
         minQ + 3,
@@ -207,8 +184,10 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
         15,
         20,
         30,
-      ]),
-    ]
+      ];
+    }
+
+    const candidateQtys = [...new Set(presetList)]
       .filter((q) => q >= minQ && q <= Number(product.max_qty))
       .sort((a, b) => a - b)
       .slice(0, 8);
@@ -223,10 +202,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     }
 
     rows.push([Markup.button.callback('✏️ Custom qty', `buy:custom:${product.id}`)]);
-    rows.push([
-      Markup.button.callback('🔄 Switch Package', 'menu:buy'),
-      Markup.button.callback('🔙 Back', 'menu:home'),
-    ]);
+    rows.push([Markup.button.callback('🔙 Back to Packages', 'menu:home')]);
 
     return {
       html,
@@ -683,6 +659,19 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
         supportUsername: s.support_username,
       });
 
+      if (s.linked_group_id && s.auto_post_sales_group) {
+        await postLiveSaleToGroup({
+          telegram: ctx.telegram,
+          groupChatId: s.linked_group_id,
+          botUsername: ctx.botInfo?.username || '',
+          channelInviteUrl: s.channel_invite_url,
+          order: settled.order,
+          paymentSource: verifyResult.proof.source,
+          buyerFirstName: ctx.from.first_name,
+          buyerUsername: username,
+        });
+      }
+
       await notifyAllAdmins(
         ctx.telegram,
         config.adminIds,
@@ -748,9 +737,9 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     await ctx.reply(html, { parse_mode: 'HTML', ...keyboard });
   });
 
-  bot.hears('🛒 Buy Google AI Pro', async (ctx) => {
+  bot.hears(['🛒 Products', '🛒 Buy Google AI Pro'], async (ctx) => {
     sessions.delete(ctx.from.id);
-    const { html, keyboard } = renderProductPickerPayload();
+    const { html, keyboard } = renderProductPickerPayload(ctx.from.id);
     await ctx.reply(html, { parse_mode: 'HTML', ...keyboard });
   });
 
@@ -791,7 +780,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
   bot.action('menu:buy', async (ctx) => {
     await ctx.answerCbQuery();
     sessions.delete(ctx.from.id);
-    const { html, keyboard } = renderProductPickerPayload();
+    const { html, keyboard } = renderProductPickerPayload(ctx.from.id);
     await safeReplyOrEdit(ctx, html, keyboard);
   });
 
@@ -1108,6 +1097,19 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
         supportUsername: s.support_username,
       });
 
+      if (s.linked_group_id && s.auto_post_sales_group) {
+        await postLiveSaleToGroup({
+          telegram: ctx.telegram,
+          groupChatId: s.linked_group_id,
+          botUsername: ctx.botInfo?.username || '',
+          channelInviteUrl: s.channel_invite_url,
+          order: res.order,
+          paymentSource: 'WALLET_BALANCE',
+          buyerFirstName: ctx.from.first_name,
+          buyerUsername: ctx.from.username || null,
+        });
+      }
+
       await notifyAllAdmins(
         ctx.telegram,
         config.adminIds,
@@ -1330,7 +1332,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     return {
       html,
       keyboard: Markup.inlineKeyboard([
-        [Markup.button.callback('🛒 Buy Google AI Pro', 'menu:buy')],
+        [Markup.button.callback('🛒 Browse Packages', 'menu:buy')],
         [
           getSupportInlineButton(s.support_username, '💬 Contact Support'),
           Markup.button.callback('🏠 Home', 'menu:home'),
@@ -1343,9 +1345,11 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     const products = db.getProducts(true);
 
     const sections = products
-      .map((p, idx) => {
-        const icon = idx === 0 ? '✨' : '⚡';
-        const sampleQtys = [5, 10, 11, 15, 25, 50].filter(
+      .map((p) => {
+        const icon = p.id === 'ultra_1m' ? '💎' : p.id === 'pro_18m' ? '✨' : '⚡';
+        const candidateQtys =
+          Number(p.min_qty) <= 2 ? [2, 4, 5, 10, 20] : [5, 10, 11, 15, 25];
+        const sampleQtys = candidateQtys.filter(
           (q) => q >= Number(p.min_qty) && q <= Number(p.max_qty)
         );
         const examples = sampleQtys
@@ -1369,9 +1373,10 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       `${sections}\n\n` +
       `<blockquote>💳 <i>Binance ID Pay &amp; All-Network USDT Auto-Pay Supported</i></blockquote>`;
 
-    const buyButtons = products.map((p, idx) => [
-      Markup.button.callback(`🛒 Buy ${idx === 0 ? '✨' : '⚡'} ${p.name}`, `buy:prod:${p.id}`),
-    ]);
+    const buyButtons = products.map((p) => {
+      const icon = p.id === 'ultra_1m' ? '💎' : p.id === 'pro_18m' ? '✨' : '⚡';
+      return [Markup.button.callback(`${icon} ${p.name}`, `buy:prod:${p.id}`)];
+    });
 
     return {
       html,

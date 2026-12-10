@@ -79,22 +79,25 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
 
     const keyboard = Markup.inlineKeyboard([
       [
-        Markup.button.callback('📥 Add Stock (18M / 12M)', 'admin:stock_menu'),
+        Markup.button.callback('📥 Add Stock (3 Plans)', 'admin:stock_menu'),
         Markup.button.callback('📋 Manage Stock', 'admin:stock_list'),
       ],
       [
-        Markup.button.callback('📢 Broadcast Message', 'admin:broadcast'),
-        Markup.button.callback('🧾 Recent Orders', 'admin:orders'),
+        Markup.button.callback('📣 Channel & Group', 'admin:community_menu'),
+        Markup.button.callback('📢 Broadcast Users', 'admin:broadcast'),
       ],
       [
         Markup.button.callback('💲 Edit Package Prices', 'admin:pricing_menu'),
+        Markup.button.callback('🧾 Recent Orders', 'admin:orders'),
+      ],
+      [
         Markup.button.callback('🏦 Binance & Security', 'admin:security_menu'),
+        Markup.button.callback('🔌 Test Binance API', 'admin:test_binance'),
       ],
       [
         Markup.button.callback('🔍 Lookup Order / TxID', 'admin:lookup'),
-        Markup.button.callback('🔌 Test Binance API', 'admin:test_binance'),
+        Markup.button.callback('🔄 Refresh', 'admin:home'),
       ],
-      [Markup.button.callback('🔄 Refresh Dashboard', 'admin:home')],
     ]);
 
     return { html, keyboard };
@@ -391,6 +394,163 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
       `✅ Cleared <b>${removed}</b> unsold stock item(s).`,
       Markup.inlineKeyboard([[Markup.button.callback('🔙 Stock Inventory', 'admin:stock_list')]])
     );
+  });
+
+  // ---- CHANNEL & GROUP COMMUNITY POSTING MENU ----
+  function buildOfficialChannelPromoPost(botUsername) {
+    const products = db.getProducts(true);
+    const s = db.getAllSettings();
+
+    const cards = products
+      .map((p) => {
+        const icon = p.id === 'pro_12m' ? '⚡' : p.id === 'pro_18m' ? '✨' : '💎';
+        const stdMax = Math.max(p.min_qty, p.bulk_min_qty - 1);
+        const upper = formatQtyUpper(p.max_qty);
+        return (
+          `${icon} <b>${escapeHtml(p.name)}</b>\n` +
+          `<blockquote>` +
+          `📌 <b>Minimum Order:</b> ${p.min_qty} Accounts\n` +
+          `💵 <b>${p.min_qty} – ${stdMax} Accounts:</b> $${escapeHtml(p.standard_price_usdt)} USDT / acc\n` +
+          `🔥 <b>${p.bulk_min_qty} – ${upper}:</b> $${escapeHtml(p.bulk_price_usdt)} USDT / acc` +
+          `</blockquote>`
+        );
+      })
+      .join('\n\n');
+
+    const html =
+      `🖤 <b>BLACK MARKET — OFFICIAL STORE</b>\n` +
+      `──────────────────────\n` +
+      `${cards}\n\n` +
+      `<blockquote>⚡ <b>24/7 Instant Automated Delivery</b>\n` +
+      `💳 <b>Auto-Pay:</b> Binance Pay ID &amp; All-Network USDT</blockquote>\n\n` +
+      `👇 <b>Tap below to order instantly via our automated store bot:</b>`;
+
+    const rows = [];
+    if (botUsername) {
+      rows.push([Markup.button.url('🛒 Order Now — Black Market Bot', `https://t.me/${botUsername}`)]);
+    }
+    const socialRow = [];
+    if (s.channel_invite_url && s.channel_invite_url.startsWith('https://')) {
+      socialRow.push(Markup.button.url('📢 Official Channel', s.channel_invite_url));
+    }
+    if (s.group_invite_url && s.group_invite_url.startsWith('https://')) {
+      socialRow.push(Markup.button.url('💬 Official Group', s.group_invite_url));
+    }
+    if (socialRow.length > 0) rows.push(socialRow);
+
+    return {
+      html,
+      keyboard: rows.length > 0 ? Markup.inlineKeyboard(rows) : {},
+    };
+  }
+
+  function renderCommunityMenu() {
+    const s = db.getAllSettings();
+    const chanId = s.linked_channel_id;
+    const grpId = s.linked_group_id;
+    const autoFeed = s.auto_post_sales_group !== 'false';
+
+    const chanStatus = chanId
+      ? `🟢 Linked: <b>${escapeHtml(s.linked_channel_title || 'Channel')}</b> (<code>${escapeHtml(chanId)}</code>)`
+      : `🟡 Pending Chat ID <i>(Forward any 1 post from your Channel to this bot to link instantly!)</i>`;
+
+    const grpStatus = grpId
+      ? `🟢 Linked: <b>${escapeHtml(s.linked_group_title || 'Group')}</b> (<code>${escapeHtml(grpId)}</code>)`
+      : `🟡 Pending Chat ID <i>(Send any 1 message inside your Group so the bot detects its ID!)</i>`;
+
+    const html =
+      `📣 <b>CHANNEL &amp; GROUP MANAGEMENT</b>\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `📢 <b>Channel Link:</b> ${escapeHtml(s.channel_invite_url || 'Not set')}\n` +
+      `• Status: ${chanStatus}\n\n` +
+      `💬 <b>Group Link:</b> ${escapeHtml(s.group_invite_url || 'Not set')}\n` +
+      `• Status: ${grpStatus}\n\n` +
+      `🔔 <b>Auto-Post Real Verified Orders to Group:</b> <b>${autoFeed ? '🟢 ON' : '⚪ OFF'}</b>\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n` +
+      `<i>Tip: Posting from below creates a brand-new clean package post with zero "edited" mark!</i>`;
+
+    const keyboard = Markup.inlineKeyboard([
+      [
+        Markup.button.callback('📢 Post Packages to Channel', 'admin:post_channel'),
+        Markup.button.callback('💬 Post Packages to Group', 'admin:post_group'),
+      ],
+      [
+        Markup.button.callback(
+          `🔔 Real Sale Feed in Group: ${autoFeed ? 'ON' : 'OFF'}`,
+          'admin:toggle_group_feed'
+        ),
+      ],
+      [Markup.button.callback('🔙 Admin Dashboard', 'admin:home')],
+    ]);
+
+    return { html, keyboard };
+  }
+
+  bot.action('admin:community_menu', async (ctx) => {
+    if (!ensureAdmin(ctx)) return;
+    await ctx.answerCbQuery();
+    sessions.delete(ctx.from.id);
+    const { html, keyboard } = renderCommunityMenu();
+    await safeReplyOrEdit(ctx, html, keyboard);
+  });
+
+  bot.action('admin:toggle_group_feed', async (ctx) => {
+    if (!ensureAdmin(ctx)) return;
+    const curr = db.getSetting('auto_post_sales_group', 'true') !== 'false';
+    db.setSetting('auto_post_sales_group', curr ? 'false' : 'true');
+    await ctx.answerCbQuery(`Real Sale Feed: ${!curr ? 'ON' : 'OFF'}`);
+    const { html, keyboard } = renderCommunityMenu();
+    await safeReplyOrEdit(ctx, html, keyboard);
+  });
+
+  bot.action('admin:post_channel', async (ctx) => {
+    if (!ensureAdmin(ctx)) return;
+    const chanId = db.getSetting('linked_channel_id', '');
+    if (!chanId) {
+      await ctx.answerCbQuery('Forward 1 post from your Channel here first!', { show_alert: true });
+      return;
+    }
+    try {
+      const promo = buildOfficialChannelPromoPost(ctx.botInfo?.username || '');
+      await ctx.telegram.sendMessage(chanId, promo.html, {
+        parse_mode: 'HTML',
+        ...promo.keyboard,
+      });
+      await ctx.answerCbQuery('Posted to Channel!');
+      await ctx.reply('✅ Official Black Market packages card posted to your Channel!');
+    } catch (err) {
+      await ctx.answerCbQuery('Failed to post', { show_alert: true });
+      await ctx.reply(
+        `❌ Could not post to Channel: <code>${escapeHtml(err.message)}</code>\nMake sure the bot is an Admin in the Channel with "Post Messages" permission.`,
+        { parse_mode: 'HTML' }
+      );
+    }
+  });
+
+  bot.action('admin:post_group', async (ctx) => {
+    if (!ensureAdmin(ctx)) return;
+    const grpId = db.getSetting('linked_group_id', '');
+    if (!grpId) {
+      await ctx.answerCbQuery('Send 1 message in your Group first so bot detects ID!', {
+        show_alert: true,
+      });
+      return;
+    }
+    try {
+      const promo = buildOfficialChannelPromoPost(ctx.botInfo?.username || '');
+      await ctx.telegram.sendMessage(grpId, promo.html, {
+        parse_mode: 'HTML',
+        ...promo.keyboard,
+      });
+      await ctx.answerCbQuery('Posted to Group!');
+      await ctx.reply('✅ Official Black Market packages card posted to your Group!');
+    } catch (err) {
+      await ctx.answerCbQuery('Failed to post', { show_alert: true });
+      await ctx.reply(
+        `❌ Could not post to Group: <code>${escapeHtml(err.message)}</code>`,
+        { parse_mode: 'HTML' }
+      );
+    }
   });
 
   // ---- BROADCAST ----
