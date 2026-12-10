@@ -458,33 +458,23 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
           ),
         ]);
       }
-      const secondCopyRow = [
-        copyTextButton(`📋 Copy Amount (${order.total_usdt})`, order.total_usdt),
-      ];
       if (order.deposit_tag) {
-        secondCopyRow.push(copyTextButton('📋 Copy Memo / Tag', order.deposit_tag));
+        copyRows.push([copyTextButton('📋 Copy Memo / Tag', order.deposit_tag)]);
       }
-      copyRows.push(secondCopyRow);
     } else if (order.payment_method === 'BYBIT_PAY') {
       if (s.bybit_uid) {
         copyRows.push([
           copyTextButton(`📋 Copy Bybit UID (${s.bybit_uid})`, s.bybit_uid),
         ]);
       }
-      copyRows.push([
-        copyTextButton(`📋 Copy Amount (${order.total_usdt})`, order.total_usdt),
-        copyTextButton(`📋 Copy Note (${order.order_code})`, order.order_code),
-      ]);
+      copyRows.push([copyTextButton(`📋 Copy Note (${order.order_code})`, order.order_code)]);
     } else {
       if (s.binance_pay_id) {
         copyRows.push([
           copyTextButton(`📋 Copy Binance Pay ID (${s.binance_pay_id})`, s.binance_pay_id),
         ]);
       }
-      copyRows.push([
-        copyTextButton(`📋 Copy Amount (${order.total_usdt})`, order.total_usdt),
-        copyTextButton(`📋 Copy Note (${order.order_code})`, order.order_code),
-      ]);
+      copyRows.push([copyTextButton(`📋 Copy Note (${order.order_code})`, order.order_code)]);
     }
 
     const keyboard = Markup.inlineKeyboard([
