@@ -308,8 +308,8 @@ class StoreDatabase {
         short_name: 'ChatGPT Pro (1M)',
         duration_label: '1 Month',
         description:
-          '🤖 CHATGPT PRO — 1 MONTH ($500/MO OFFICIAL PLAN)\n' +
-          '✅ Official Price: $500 / Month — Frontier Intelligence\n' +
+          '🤖 CHATGPT PRO\n' +
+          '✅ Frontier Intelligence\n' +
           '✅ Ultrafast Speed & Priority Compute\n' +
           '✅ Our Most Capable Frontier Pro Model & Agents\n' +
           '✅ Dots That Can Take On More\n' +
@@ -413,6 +413,14 @@ class StoreDatabase {
         .prepare("UPDATE products SET description = ?, updated_at = ? WHERE id = 'claude_max_1m'")
         .run(claudeDesc, now);
       this.setSetting('bm_v4_claude1m_plan_text', 'true');
+    }
+
+    if (this.getSetting('bm_v4_chatgpt1m_plan_text', '') !== 'true') {
+      const chatgptDesc = initialProducts.find((p) => p.id === 'chatgpt_pro_1m').description;
+      this.db
+        .prepare("UPDATE products SET description = ?, updated_at = ? WHERE id = 'chatgpt_pro_1m'")
+        .run(chatgptDesc, now);
+      this.setSetting('bm_v4_chatgpt1m_plan_text', 'true');
     }
 
     this._loadProductsCache();
