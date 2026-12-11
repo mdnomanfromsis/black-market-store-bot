@@ -110,33 +110,15 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       `${walletBanner}${statusBanner}\n\n` +
       `👇 <b>Choose a package below:</b>`;
 
-    // Clean product buttons WITHOUT price or rules on the button labels
+    // Clean product buttons ONLY (navigation buttons stay fixed in the persistent bottom reply keyboard)
     const buyRows = products.map((p) => {
       const icon = getProductIcon(p.id);
       return [Markup.button.callback(`${icon} ${p.name}`, `buy:prod:${p.id}`)];
     });
 
-    const communityRow = [];
-    if (s.channel_invite_url && s.channel_invite_url.startsWith('https://')) {
-      communityRow.push(Markup.button.url('📢 Channel', s.channel_invite_url));
-    }
-    if (s.group_invite_url && s.group_invite_url.startsWith('https://')) {
-      communityRow.push(Markup.button.url('💬 Group', s.group_invite_url));
-    }
-
-    const inlineRows = [
-      ...buyRows,
-      [
-        Markup.button.callback(`💰 My Balance ($${wallet.balanceUsdt})`, 'menu:balance'),
-        Markup.button.callback('📦 My Orders', 'menu:orders'),
-      ],
-      ...(communityRow.length > 0 ? [communityRow] : []),
-      [getSupportInlineButton(s.support_username, '👨‍💻 Customer Support')],
-    ];
-
     return {
       html,
-      keyboard: Markup.inlineKeyboard(inlineRows),
+      keyboard: Markup.inlineKeyboard(buyRows),
     };
   }
 

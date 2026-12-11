@@ -33,7 +33,7 @@ function buildMainReplyKeyboard(isAdminUser = false) {
   if (isAdminUser) {
     rows.push(['🛡️ Admin Panel']);
   }
-  return Markup.keyboard(rows).resize();
+  return Markup.keyboard(rows).resize().persistent();
 }
 
 function maskBuyerIdDisplay(telegramId, firstName, username) {
