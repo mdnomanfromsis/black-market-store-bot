@@ -284,15 +284,16 @@ class StoreDatabase {
         short_name: 'Gemini Ultra (1M)',
         duration_label: '1 Month',
         description:
-          '20x higher usage limits in Gemini app than Pro plan\n' +
-          '30 TB Google Storage & early access to new innovations\n' +
-          'Google Flow & Google Flow Music\n' +
-          'Google Search (Gemini 4 Carbon, Nano Banana 3)\n' +
-          'Gemini in Gmail, Docs, Vids & Android Studio\n' +
-          'Gemini Notebook & Google Antigravity (Opus 5.5)\n' +
-          'Google AI Studio & Project Genie (Genie 3)\n' +
-          'Developer Program Premium & Colab (1,000 CU/mo)\n' +
-          'YouTube Premium • Family & Google Home Premium',
+          '💎 GEMINI ULTRA — 1 MONTH SUBSCRIPTION\n' +
+          '✅ 20× Higher Usage Limits in Gemini App than Pro Plan\n' +
+          '✅ 30 TB Google Cloud Storage\n' +
+          '✅ Google NotebookLM Plus\n' +
+          '✅ Gemini in Gmail, Docs & Vids\n' +
+          '✅ Google AI Studio Access\n' +
+          '✅ Google Antigravity Premium\n' +
+          '✅ ADVANCED AI MODELS ( 4 Carbon, 4 Neon, 4 Hydrogen, Orchestrator, Claude Opus 5.5, Claude Sonnet 5.5)\n' +
+          '✅ 25,000 Monthly Flow Credits\n' +
+          '✅ YouTube Premium — 1 Month',
         min_qty: 2,
         bulk_min_qty: 5,
         max_qty: 100000,
@@ -351,6 +352,14 @@ class StoreDatabase {
         .prepare("UPDATE products SET description = ?, updated_at = ? WHERE id = 'pro_18m'")
         .run(pro18Desc, now);
       this.setSetting('bm_v3_pro18m_plan_text', 'true');
+    }
+
+    if (this.getSetting('bm_v3_ultra1m_plan_text', '') !== 'true') {
+      const ultraDesc = initialProducts.find((p) => p.id === 'ultra_1m').description;
+      this.db
+        .prepare("UPDATE products SET description = ?, updated_at = ? WHERE id = 'ultra_1m'")
+        .run(ultraDesc, now);
+      this.setSetting('bm_v3_ultra1m_plan_text', 'true');
     }
 
     this._loadProductsCache();
