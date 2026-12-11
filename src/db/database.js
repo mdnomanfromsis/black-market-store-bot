@@ -803,6 +803,93 @@ class StoreDatabase {
     });
   }
 
+  createTopupOrder({
+    telegramId,
+    username,
+    amountUsdt,
+    paymentMethod = 'BINANCE_PAY',
+    paymentNetwork = null,
+    paymentNetworkName = null,
+    depositAddress = null,
+    depositTag = null,
+    binanceNowMs,
+    expiryMinutes,
+    maxPendingPerUser,
+  }) {
+    let amountE8;
+    try {
+      amountE8 = parseUsdtToE8(amountUsdt);
+    } catch (_) {
+      const err = new Error('Please enter a valid USDT topup amount.');
+      err.code = 'INVALID_TOPUP_AMOUNT';
+      throw err;
+    }
+
+    const minTopupE8 = 5_00000000n; // $5.00 USDT minimum
+    const maxTopupE8 = 50000_00000000n;
+    if (amountE8 < minTopupE8) {
+      const err = new Error('Minimum topup amount is $5.00 USDT.');
+      err.code = 'MIN_TOPUP_VIOLATION';
+      throw err;
+    }
+    if (amountE8 > maxTopupE8) {
+      const err = new Error('Maximum single topup amount is $50,000.00 USDT.');
+      err.code = 'MAX_TOPUP_VIOLATION';
+      throw err;
+    }
+
+    const formattedUsdt = formatE8ToUsdt(amountE8, 2);
+
+    return this.runInTransaction(() => {
+      this.expireStaleOrders();
+
+      const pendingCountRow = this.db
+        .prepare(
+          "SELECT COUNT(*) AS cnt FROM orders WHERE telegram_id = ? AND status = 'PENDING'"
+        )
+        .get(Number(telegramId));
+
+      if (Number(pendingCountRow?.cnt || 0) >= Number(maxPendingPerUser)) {
+        const err = new Error(
+          `You already have ${maxPendingPerUser} pending invoice(s). Please pay or cancel an existing pending order from 📦 My Orders first.`
+        );
+        err.code = 'TOO_MANY_PENDING_ORDERS';
+        throw err;
+      }
+
+      const now = Date.now();
+      const orderCode = this.generateUniqueOrderCode();
+      const expiresAtMs = now + Number(expiryMinutes) * 60 * 1000;
+
+      this.db
+        .prepare(
+          `INSERT INTO orders (
+            order_code, telegram_id, username, product_id, product_name, duration_label,
+            quantity, is_bulk, unit_price_usdt, total_usdt, payment_method,
+            payment_network, payment_network_name, deposit_address, deposit_tag,
+            status, created_at_ms, binance_created_ms, expires_at_ms
+          ) VALUES (?, ?, ?, 'wallet_topup', 'Account Balance Topup', 'Instant Credit', 1, 0, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)`
+        )
+        .run(
+          orderCode,
+          Number(telegramId),
+          username ?? null,
+          formattedUsdt,
+          formattedUsdt,
+          String(paymentMethod),
+          paymentNetwork ?? null,
+          paymentNetworkName ?? null,
+          depositAddress ?? null,
+          depositTag ?? null,
+          now,
+          Number(binanceNowMs || now),
+          expiresAtMs
+        );
+
+      return this.getOrderByCode(orderCode);
+    });
+  }
+
   cancelPendingOrder(orderCode, telegramId) {
     const res = this.db
       .prepare(
@@ -850,7 +937,9 @@ class StoreDatabase {
       }
 
       if (
-        ['COMPLETED', 'CREDITED_TO_BALANCE', 'PAID_AWAITING_STOCK'].includes(orderRow.status)
+        ['COMPLETED', 'TOPUP_COMPLETED', 'CREDITED_TO_BALANCE', 'PAID_AWAITING_STOCK'].includes(
+          orderRow.status
+        )
       ) {
         const err = new Error('This order has already been paid and processed.');
         err.code = 'ORDER_ALREADY_SETTLED';
@@ -904,6 +993,76 @@ class StoreDatabase {
 
       const prevWalletE8 = BigInt(userRow?.wallet_balance_e8 || '0');
       const prevSpentE8 = BigInt(userRow?.total_spent_e8 || '0');
+
+      // Dedicated Wallet Topup Order -> Immediately credit verified USDT to user's Account Balance
+      if (String(orderRow.product_id) === 'wallet_topup') {
+        const newWalletE8 = prevWalletE8 + paidE8;
+        const newWalletUsdt = formatE8ToUsdt(newWalletE8, 2);
+
+        if (userRow) {
+          this.db
+            .prepare(
+              'UPDATE users SET wallet_balance_e8 = ?, total_spent_e8 = ? WHERE telegram_id = ?'
+            )
+            .run(
+              newWalletE8.toString(),
+              (prevSpentE8 + paidE8).toString(),
+              Number(orderRow.telegram_id)
+            );
+        }
+
+        this.db
+          .prepare(
+            `INSERT INTO wallet_ledger (
+              telegram_id, order_code, type, amount_e8, amount_usdt, balance_after_usdt, note, created_at_ms
+            ) VALUES (?, ?, 'WALLET_TOPUP', ?, ?, ?, ?, ?)`
+          )
+          .run(
+            Number(orderRow.telegram_id),
+            orderRow.order_code,
+            paidE8.toString(),
+            `+${proof.amountUsdt}`,
+            newWalletUsdt,
+            `Auto Topup (#${orderRow.order_code})`,
+            now
+          );
+
+        this.db
+          .prepare(
+            `UPDATE orders
+             SET status = 'TOPUP_COMPLETED',
+                 delivered_credentials_json = '[]',
+                 shortfall_qty = 0,
+                 credited_balance_usdt = ?,
+                 binance_order_id = ?,
+                 binance_tx_id = ?,
+                 completed_at_ms = ?
+             WHERE order_code = ?`
+          )
+          .run(
+            proof.amountUsdt,
+            proof.binanceOrderId,
+            proof.binanceTransactionId,
+            now,
+            orderRow.order_code
+          );
+
+        return {
+          outcome: 'TOPUP_CREDITED',
+          order: {
+            ...orderRow,
+            status: 'TOPUP_COMPLETED',
+            shortfall_qty: 0,
+            credited_balance_usdt: proof.amountUsdt,
+            binance_order_id: proof.binanceOrderId,
+            binance_tx_id: proof.binanceTransactionId,
+            completed_at_ms: now,
+          },
+          deliveredCredentials: [],
+          creditedUsdt: proof.amountUsdt,
+          newWalletBalanceUsdt: newWalletUsdt,
+        };
+      }
 
       const stockRows = this.db
         .prepare(

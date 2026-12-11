@@ -1,6 +1,8 @@
 const { Markup } = require('telegraf');
 const {
   escapeHtml,
+  parseUsdtToE8,
+  formatE8ToUsdt,
   calculateProductPricing,
   formatRemainingTime,
   formatTimestampUtc,
@@ -373,6 +375,13 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
   function renderInvoicePayload(order) {
     const s = getStoreViewSettings();
     const remaining = formatRemainingTime(order.expires_at_ms);
+    const isTopup = order.product_id === 'wallet_topup';
+    const itemLine = isTopup
+      ? `💳 <b>Type:</b> Account Balance Topup\n`
+      : `📦 <b>Package:</b> ${escapeHtml(order.product_name)}\n`;
+    const qtyOrRefLine = isTopup
+      ? `🧾 <b>Topup Ref:</b> #${escapeHtml(order.order_code)}\n`
+      : `🔢 <b>Quantity:</b> ${order.quantity} Accounts  •  #${escapeHtml(order.order_code)}\n`;
 
     let html = '';
     let verifyButtonLabel = '✅ Verify Payment (Submit Order ID)';
@@ -390,10 +399,10 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       html =
         `💎 <b>USDT Crypto Deposit</b>\n\n` +
         `<blockquote>` +
-        `📦 <b>Package:</b> ${escapeHtml(order.product_name)}\n` +
+        itemLine +
         `💰 <b>Deposit Amount:</b> <code>${escapeHtml(order.total_usdt)}</code> <b>USDT</b>\n` +
         `🌐 <b>Network:</b> <b>${escapeHtml(netTitle)}</b> (<code>${escapeHtml(netCode)}</code>)\n` +
-        `🔢 <b>Quantity:</b> ${order.quantity} Accounts  •  #${escapeHtml(order.order_code)}\n` +
+        qtyOrRefLine +
         `⏳ <b>Time left:</b> ${remaining}` +
         `</blockquote>\n\n` +
         `<b>Wallet Address:</b>\n${addrDisplay}${memoBlock}\n\n` +
@@ -403,7 +412,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
         `3️⃣ Paste the wallet address provided\n` +
         `4️⃣ Choose the matching network (<b>${escapeHtml(netCode)}</b>)\n` +
         `5️⃣ Enter the amount (exclude fee so <b>${escapeHtml(order.total_usdt)} USDT</b> arrives) and confirm</blockquote>\n\n` +
-        `<blockquote>✅ <i>It is Auto Pay — after sending, paste your Transaction Hash (TxID) here and your order completes within moments.</i></blockquote>`;
+        `<blockquote>✅ <i>It is Auto Pay — after sending, paste your Transaction Hash (TxID) here and your ${isTopup ? 'balance updates' : 'order completes'} within moments.</i></blockquote>`;
 
       verifyButtonLabel = '✅ Verify USDT Transaction (Submit TxID)';
     } else if (order.payment_method === 'BYBIT_PAY') {
@@ -414,16 +423,16 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       html =
         `🟠 <b>Bybit ID Pay</b>\n\n` +
         `<blockquote>` +
-        `📦 <b>Package:</b> ${escapeHtml(order.product_name)}\n` +
+        itemLine +
         `💰 <b>Exact Amount:</b> <code>${escapeHtml(order.total_usdt)}</code> <b>USDT</b>\n` +
-        `🔢 <b>Quantity:</b> ${order.quantity} Accounts  •  #${escapeHtml(order.order_code)}\n` +
+        qtyOrRefLine +
         `📝 <b>Note / Memo:</b> <code>${escapeHtml(order.order_code)}</code>\n` +
         `⏳ <b>Time left:</b> ${remaining}` +
         `</blockquote>\n\n` +
         `Send <b>${escapeHtml(order.total_usdt)} USDT</b> to our <b>Bybit UID</b> via Bybit Internal Transfer (Withdraw → Internal Transfer → UID):\n` +
         `${bybitUidDisplay}\n\n` +
         `<blockquote>⚠️ <b>After paying, send the TXID / Transfer ID</b> from your Bybit transfer receipt here.\n` +
-        `The system verifies it immediately and completes your order automatically.</blockquote>`;
+        `The system verifies it immediately and ${isTopup ? 'adds your balance' : 'completes your order'} automatically.</blockquote>`;
 
       verifyButtonLabel = '✅ Verify Payment (Submit Transfer ID)';
     } else {
@@ -434,16 +443,16 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       html =
         `🟡 <b>Binance Pay</b>\n\n` +
         `<blockquote>` +
-        `📦 <b>Package:</b> ${escapeHtml(order.product_name)}\n` +
+        itemLine +
         `💰 <b>Exact Amount:</b> <code>${escapeHtml(order.total_usdt)}</code> <b>USDT</b>\n` +
-        `🔢 <b>Quantity:</b> ${order.quantity} Accounts  •  #${escapeHtml(order.order_code)}\n` +
+        qtyOrRefLine +
         `📝 <b>Note / Memo:</b> <code>${escapeHtml(order.order_code)}</code>\n` +
         `⏳ <b>Time left:</b> ${remaining}` +
         `</blockquote>\n\n` +
         `Send <b>${escapeHtml(order.total_usdt)} USDT</b> to our Management <b>Binance Pay ID</b>:\n` +
         `${payIdDisplay}\n\n` +
         `<blockquote>⚠️ <b>After paying, send the Order ID</b> from your Binance Pay receipt here.\n` +
-        `The system looks up that number immediately and completes your order automatically.</blockquote>`;
+        `The system looks up that number immediately and ${isTopup ? 'adds your balance' : 'completes your order'} automatically.</blockquote>`;
 
       verifyButtonLabel = '✅ Verify Payment (Submit Order ID)';
     }
@@ -563,7 +572,9 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     }
 
     if (
-      ['COMPLETED', 'CREDITED_TO_BALANCE', 'PAID_AWAITING_STOCK'].includes(order.status)
+      ['COMPLETED', 'TOPUP_COMPLETED', 'CREDITED_TO_BALANCE', 'PAID_AWAITING_STOCK'].includes(
+        order.status
+      )
     ) {
       sessions.delete(userId);
       return ctx.reply(
@@ -694,6 +705,41 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     }
 
     sessions.delete(userId);
+
+    if (settled.outcome === 'TOPUP_CREDITED') {
+      await ctx.reply(
+        `✅ <b>TOPUP SUCCESSFUL — BALANCE CREDITED!</b>\n\n` +
+          `<blockquote>` +
+          `🧾 <b>Topup Ref:</b> <code>${escapeHtml(order.order_code)}</code>\n` +
+          `💵 <b>Added Amount:</b> <b>+$${escapeHtml(settled.creditedUsdt)} USDT</b>\n` +
+          `👛 <b>New Account Balance:</b> <b>$${escapeHtml(settled.newWalletBalanceUsdt)} USDT</b>` +
+          `</blockquote>\n\n` +
+          `Your balance has been updated automatically and is ready to use!`,
+        {
+          parse_mode: 'HTML',
+          ...Markup.inlineKeyboard([
+            [
+              Markup.button.callback('💰 My Balance', 'menu:balance'),
+              Markup.button.callback('🛒 Buy Packages', 'menu:buy'),
+            ],
+          ]),
+        }
+      );
+
+      await notifyAllAdmins(
+        ctx.telegram,
+        config.adminIds,
+        `💳 <b>NEW VERIFIED WALLET TOPUP!</b>\n` +
+          `━━━━━━━━━━━━━━━━━━━━━━\n` +
+          `🧾 <b>Topup Ref:</b> <code>${escapeHtml(order.order_code)}</code>\n` +
+          `👤 <b>User:</b> ${username ? `@${escapeHtml(username)}` : 'User'} (<code>${userId}</code>)\n` +
+          `💵 <b>Topped Up:</b> <b>+$${escapeHtml(verifyResult.proof.amountUsdt)} USDT</b> (${escapeHtml(verifyResult.proof.source)})\n` +
+          `👛 <b>New Balance:</b> <b>$${escapeHtml(settled.newWalletBalanceUsdt)} USDT</b>\n` +
+          `🔑 <b>Tx Ref:</b> <code>${escapeHtml(verifyResult.proof.submittedRaw.slice(0, 64))}</code>`
+      );
+      return;
+    }
+
     const remainingStock = db.getAvailableStockCount(order.product_id);
 
     if (settled.outcome === 'DELIVERED') {
@@ -1320,12 +1366,19 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
             ? 'Bybit ID Pay'
             : 'Binance ID Pay';
 
+    const isTopup = order.product_id === 'wallet_topup';
+    const displayStatus =
+      order.status === 'TOPUP_COMPLETED' ? 'TOPUP COMPLETED' : order.status;
+    const itemAndQtyBlock = isTopup
+      ? `💳 <b>Type:</b> Account Balance Topup\n`
+      : `📦 <b>Package:</b> ${escapeHtml(order.product_name)}\n` +
+        `🔢 <b>Quantity:</b> ${order.quantity} Accounts\n`;
+
     const html =
       `🧾 <b>ORDER DETAILS — #${escapeHtml(order.order_code)}</b>\n\n` +
       `<blockquote>` +
-      `📌 <b>Status:</b> <b>${escapeHtml(order.status)}</b>\n` +
-      `📦 <b>Package:</b> ${escapeHtml(order.product_name)}\n` +
-      `🔢 <b>Quantity:</b> ${order.quantity} Accounts\n` +
+      `📌 <b>Status:</b> <b>${escapeHtml(displayStatus)}</b>\n` +
+      itemAndQtyBlock +
       `💰 <b>Total:</b> $${escapeHtml(order.total_usdt)} USDT\n` +
       `💳 <b>Method:</b> ${escapeHtml(methodLabel)}\n` +
       `🕒 <b>Created:</b> ${formatTimestampUtc(order.created_at_ms)}` +
@@ -1356,7 +1409,9 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     }
 
     if (
-      ['COMPLETED', 'CREDITED_TO_BALANCE', 'PAID_AWAITING_STOCK'].includes(order.status)
+      ['COMPLETED', 'TOPUP_COMPLETED', 'CREDITED_TO_BALANCE', 'PAID_AWAITING_STOCK'].includes(
+        order.status
+      )
     ) {
       return ctx.reply('✅ This order is already verified!');
     }
@@ -1425,6 +1480,317 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
   });
 
   // ==========================================
+  // WALLET TOPUP & WITHDRAW FLOWS
+  // ==========================================
+  function renderTopupAmountPickerPayload(userId) {
+    const wallet = db.getUserWalletBalance(userId);
+    const html =
+      `➕ <b>TOPUP ACCOUNT BALANCE</b>\n\n` +
+      `<blockquote>` +
+      `👛 <b>Current Balance:</b> <b>$${escapeHtml(wallet.balanceUsdt)} USDT</b>\n` +
+      `📌 <b>Minimum Topup:</b> <b>$5.00 USDT</b>\n` +
+      `⚡ <b>Credit Speed:</b> Instant Auto-Verify` +
+      `</blockquote>\n\n` +
+      `👇 <b>Select a topup amount below or enter a custom amount:</b>`;
+
+    const keyboard = Markup.inlineKeyboard([
+      [
+        Markup.button.callback('$5 USDT', 'wallet:topup_amt:5.00'),
+        Markup.button.callback('$10 USDT', 'wallet:topup_amt:10.00'),
+        Markup.button.callback('$25 USDT', 'wallet:topup_amt:25.00'),
+      ],
+      [
+        Markup.button.callback('$50 USDT', 'wallet:topup_amt:50.00'),
+        Markup.button.callback('$100 USDT', 'wallet:topup_amt:100.00'),
+      ],
+      [Markup.button.callback('✏️ Custom Amount (Min $5)', 'wallet:topup_custom')],
+      [Markup.button.callback('🔙 Back', 'menu:balance')],
+    ]);
+
+    return { html, keyboard };
+  }
+
+  function renderTopupPaymentMethodPayload(amountFormatted, userId) {
+    const wallet = db.getUserWalletBalance(userId);
+    const html =
+      `➕ <b>TOPUP ACCOUNT BALANCE</b>\n` +
+      `Amount: <b>$${escapeHtml(amountFormatted)} USDT</b>  •  👛 Current: <b>$${escapeHtml(wallet.balanceUsdt)} USDT</b>\n\n` +
+      `<blockquote>💎 <b>Choose your preferred payment method:</b></blockquote>\n` +
+      `<blockquote>🟡 <b>Binance Pay, Bybit ID &amp; All-Network USDT supported</b></blockquote>\n` +
+      `<blockquote>✅ <i>It is Auto Pay — your balance updates automatically right after verification.</i></blockquote>`;
+
+    const keyboard = Markup.inlineKeyboard([
+      [
+        Markup.button.callback(
+          '🟡 Pay via Binance Pay ID',
+          `topup:pay_binance:${amountFormatted}`
+        ),
+      ],
+      [
+        Markup.button.callback(
+          '🟠 Pay via Bybit ID',
+          `topup:pay_bybit:${amountFormatted}`
+        ),
+      ],
+      [
+        Markup.button.callback(
+          '💎 Pay via Crypto (USDT)',
+          `topup:pay_usdt_nets:${amountFormatted}`
+        ),
+      ],
+      [
+        Markup.button.callback('🔙 Back', 'wallet:topup'),
+        Markup.button.callback('❌ Cancel', 'menu:balance'),
+      ],
+    ]);
+
+    return { html, keyboard };
+  }
+
+  async function renderTopupUsdtNetworkPickerPayload(amountFormatted) {
+    const networks = await binancePay.getUsdtDepositNetworks(false);
+    const html =
+      `💎 <b>Select USDT Deposit Network (Topup)</b>\n\n` +
+      `<blockquote>` +
+      `💳 <b>Type:</b> Account Balance Topup\n` +
+      `💰 <b>Topup Amount:</b> <b>$${escapeHtml(amountFormatted)} USDT</b>` +
+      `</blockquote>\n\n` +
+      `<blockquote>✅ <i>All major USDT networks supported. Choose your network below:</i></blockquote>`;
+
+    const rows = [];
+    for (let i = 0; i < networks.length; i += 2) {
+      const pair = networks.slice(i, i + 2);
+      rows.push(
+        pair.map((net) =>
+          Markup.button.callback(
+            net.buttonLabel,
+            `topup:usdt_net:${amountFormatted}:${net.network}`
+          )
+        )
+      );
+    }
+
+    rows.push([
+      Markup.button.callback('🔙 Back to Payment Methods', `wallet:topup_amt:${amountFormatted}`),
+    ]);
+
+    return { html, keyboard: Markup.inlineKeyboard(rows) };
+  }
+
+  bot.action('wallet:topup', async (ctx) => {
+    await ctx.answerCbQuery();
+    sessions.delete(ctx.from.id);
+    const { html, keyboard } = renderTopupAmountPickerPayload(ctx.from.id);
+    await safeReplyOrEdit(ctx, html, keyboard);
+  });
+
+  bot.action('wallet:topup_custom', async (ctx) => {
+    await ctx.answerCbQuery();
+    sessions.set(ctx.from.id, { step: 'USER_AWAITING_TOPUP_AMOUNT' });
+    await safeReplyOrEdit(
+      ctx,
+      `✏️ <b>ENTER CUSTOM TOPUP AMOUNT</b>\n\n` +
+        `<blockquote>📌 <b>Minimum Topup:</b> <b>$5.00 USDT</b></blockquote>\n\n` +
+        `👇 Type the <b>USDT amount</b> you want to add (e.g. <code>15</code> or <code>22.50</code>):`,
+      Markup.inlineKeyboard([[Markup.button.callback('🔙 Back', 'wallet:topup')]])
+    );
+  });
+
+  bot.action(/^wallet:topup_amt:(\d+(?:\.\d{1,2})?)$/, async (ctx) => {
+    await ctx.answerCbQuery();
+    sessions.delete(ctx.from.id);
+    const amtE8 = parseUsdtToE8(ctx.match[1]);
+    const amountFormatted = formatE8ToUsdt(amtE8, 2);
+    const { html, keyboard } = renderTopupPaymentMethodPayload(amountFormatted, ctx.from.id);
+    await safeReplyOrEdit(ctx, html, keyboard);
+  });
+
+  async function handleDirectTopupCheckout(ctx, paymentMethod) {
+    await ctx.answerCbQuery();
+    const amountRaw = ctx.match[1];
+    const s = getStoreViewSettings();
+
+    if (!s.store_active) {
+      return ctx.reply('⚠️ Store checkout is temporarily paused.', { parse_mode: 'HTML' });
+    }
+
+    try {
+      await binancePay.syncServerTime(false);
+      const order = db.createTopupOrder({
+        telegramId: ctx.from.id,
+        username: ctx.from.username || null,
+        amountUsdt: amountRaw,
+        paymentMethod,
+        binanceNowMs: binancePay.getBinanceNowMs(),
+        expiryMinutes: config.security.orderExpiryMinutes,
+        maxPendingPerUser: config.security.maxPendingOrdersPerUser,
+      });
+
+      sessions.set(ctx.from.id, {
+        step: 'USER_AWAITING_TX_ID',
+        orderCode: order.order_code,
+      });
+
+      const { html, keyboard } = renderInvoicePayload(order);
+      await safeReplyOrEdit(ctx, html, keyboard);
+    } catch (err) {
+      const buttons =
+        err.code === 'TOO_MANY_PENDING_ORDERS'
+          ? Markup.inlineKeyboard([
+              [Markup.button.callback('📦 View Pending Orders', 'menu:orders')],
+              [Markup.button.callback('🔙 Back', 'menu:balance')],
+            ])
+          : Markup.inlineKeyboard([[Markup.button.callback('🔙 Back', 'wallet:topup')]]);
+
+      await safeReplyOrEdit(
+        ctx,
+        `⚠️ <b>Cannot Create Topup Invoice</b>\n\n${escapeHtml(err.message)}`,
+        buttons
+      );
+    }
+  }
+
+  bot.action(/^topup:pay_binance:(\d+(?:\.\d{1,2})?)$/, (ctx) =>
+    handleDirectTopupCheckout(ctx, 'BINANCE_PAY')
+  );
+
+  bot.action(/^topup:pay_bybit:(\d+(?:\.\d{1,2})?)$/, (ctx) =>
+    handleDirectTopupCheckout(ctx, 'BYBIT_PAY')
+  );
+
+  bot.action(/^topup:pay_usdt_nets:(\d+(?:\.\d{1,2})?)$/, async (ctx) => {
+    await ctx.answerCbQuery('Loading USDT networks...');
+    const amountFormatted = formatE8ToUsdt(parseUsdtToE8(ctx.match[1]), 2);
+    try {
+      const { html, keyboard } = await renderTopupUsdtNetworkPickerPayload(amountFormatted);
+      await safeReplyOrEdit(ctx, html, keyboard);
+    } catch (err) {
+      await safeReplyOrEdit(
+        ctx,
+        `⚠️ <b>Unable to Load USDT Networks</b>\n\n<code>${escapeHtml(err.message)}</code>`,
+        Markup.inlineKeyboard([
+          [Markup.button.callback('🔙 Back', `wallet:topup_amt:${amountFormatted}`)],
+        ])
+      );
+    }
+  });
+
+  bot.action(/^topup:usdt_net:(\d+(?:\.\d{1,2})?):([A-Z0-9_]+)$/, async (ctx) => {
+    const amountFormatted = formatE8ToUsdt(parseUsdtToE8(ctx.match[1]), 2);
+    const networkCode = ctx.match[2];
+    const s = getStoreViewSettings();
+
+    if (!s.store_active) {
+      await ctx.answerCbQuery('Store checkout paused', { show_alert: true });
+      return;
+    }
+
+    await ctx.answerCbQuery(`Fetching ${networkCode} address...`);
+
+    try {
+      const [addrInfo] = await Promise.all([
+        binancePay.getUsdtDepositAddress(networkCode),
+        binancePay.syncServerTime(false),
+      ]);
+
+      const order = db.createTopupOrder({
+        telegramId: ctx.from.id,
+        username: ctx.from.username || null,
+        amountUsdt: amountFormatted,
+        paymentMethod: 'USDT_CHAIN',
+        paymentNetwork: addrInfo.network,
+        paymentNetworkName: addrInfo.networkName,
+        depositAddress: addrInfo.address,
+        depositTag: addrInfo.tag,
+        binanceNowMs: binancePay.getBinanceNowMs(),
+        expiryMinutes: config.security.orderExpiryMinutes,
+        maxPendingPerUser: config.security.maxPendingOrdersPerUser,
+      });
+
+      sessions.set(ctx.from.id, {
+        step: 'USER_AWAITING_TX_ID',
+        orderCode: order.order_code,
+      });
+
+      const { html, keyboard } = renderInvoicePayload(order);
+      await safeReplyOrEdit(ctx, html, keyboard);
+    } catch (err) {
+      const buttons =
+        err.code === 'TOO_MANY_PENDING_ORDERS'
+          ? Markup.inlineKeyboard([
+              [Markup.button.callback('📦 View Pending Orders', 'menu:orders')],
+              [Markup.button.callback('🔙 Back', 'menu:balance')],
+            ])
+          : Markup.inlineKeyboard([
+              [
+                Markup.button.callback(
+                  '🔙 Choose Another Network',
+                  `topup:pay_usdt_nets:${amountFormatted}`
+                ),
+              ],
+            ]);
+
+      await safeReplyOrEdit(
+        ctx,
+        `⚠️ <b>Cannot Create USDT Topup Invoice</b>\n\n${escapeHtml(err.message)}`,
+        buttons
+      );
+    }
+  });
+
+  bot.action('wallet:withdraw', async (ctx) => {
+    await ctx.answerCbQuery();
+    const s = getStoreViewSettings();
+    const wallet = db.getUserWalletBalance(ctx.from.id);
+    const minWithdrawE8 = 10_00000000n; // $10.00 USDT minimum
+
+    if (wallet.balanceE8 < minWithdrawE8) {
+      sessions.delete(ctx.from.id);
+      const html =
+        `💸 <b>WITHDRAW ACCOUNT BALANCE</b>\n\n` +
+        `<blockquote>` +
+        `👛 <b>Available Balance:</b> <b>$${escapeHtml(wallet.balanceUsdt)} USDT</b>\n` +
+        `📌 <b>Minimum Withdraw:</b> <b>$10.00 USDT</b>` +
+        `</blockquote>\n\n` +
+        `⚠️ You need at least <b>$10.00 USDT</b> in your Account Balance to request a withdrawal.`;
+
+      return safeReplyOrEdit(
+        ctx,
+        html,
+        Markup.inlineKeyboard([
+          [Markup.button.callback('➕ Topup Balance', 'wallet:topup')],
+          [
+            getSupportInlineButton(s.support_username, '💬 Contact Support'),
+            Markup.button.callback('🔙 Back', 'menu:balance'),
+          ],
+        ])
+      );
+    }
+
+    sessions.set(ctx.from.id, { step: 'USER_WRITING_WITHDRAW_TICKET' });
+    const clean = cleanSupportUsername(s.support_username);
+    const rows = [];
+    if (clean) {
+      rows.push([Markup.button.url(`💬 Message @${clean} Directly`, `https://t.me/${clean}`)]);
+    }
+    rows.push([Markup.button.callback('🔙 Back', 'menu:balance')]);
+
+    const html =
+      `💸 <b>WITHDRAW ACCOUNT BALANCE</b>\n\n` +
+      `<blockquote>` +
+      `👛 <b>Available Balance:</b> <b>$${escapeHtml(wallet.balanceUsdt)} USDT</b>\n` +
+      `📌 <b>Minimum Withdraw:</b> <b>$10.00 USDT</b>\n` +
+      `🆔 <b>Account ID:</b> <code>${ctx.from.id}</code>` +
+      `</blockquote>\n\n` +
+      `📩 <b>Send Withdrawal Support Ticket:</b>\n` +
+      `Type and send a message below to Support with:\n` +
+      `• <b>Withdraw Amount</b> (Min $10.00 USDT)\n` +
+      `• <b>Receiving Method</b> (Binance Pay ID / Bybit UID / USDT Address &amp; Network)`;
+
+    await safeReplyOrEdit(ctx, html, Markup.inlineKeyboard(rows));
+  });
+
+  // ==========================================
   // RENDER HELPERS
   // ==========================================
   function renderBalancePayload(userId, s) {
@@ -1453,10 +1819,13 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     return {
       html,
       keyboard: Markup.inlineKeyboard([
-        [Markup.button.callback('🛒 Browse Packages', 'menu:buy')],
+        [
+          Markup.button.callback('➕ Topup', 'wallet:topup'),
+          Markup.button.callback('💸 Withdraw', 'wallet:withdraw'),
+        ],
         [
           getSupportInlineButton(s.support_username, '💬 Contact Support'),
-          Markup.button.callback('🏠 Home', 'menu:home'),
+          Markup.button.callback('🔙 Back', 'menu:home'),
         ],
       ]),
     };
@@ -1524,6 +1893,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
 
     const statusIcon = {
       COMPLETED: '✅',
+      TOPUP_COMPLETED: '💳',
       CREDITED_TO_BALANCE: '💰',
       PAID_AWAITING_STOCK: '⏳',
       PENDING: '🟡',
@@ -1533,17 +1903,17 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
 
     const statusLabel = {
       CREDITED_TO_BALANCE: 'BALANCE CREDITED',
+      TOPUP_COMPLETED: 'TOPUP CREDITED',
     };
 
     const buttons = orders.map((o) => {
       const icon = statusIcon[o.status] || '•';
       const st = statusLabel[o.status] || o.status;
-      return [
-        Markup.button.callback(
-          `${icon} #${o.order_code} • ${o.quantity}x • $${o.total_usdt} (${st})`,
-          `order:view:${o.order_code}`
-        ),
-      ];
+      const summaryLabel =
+        o.product_id === 'wallet_topup'
+          ? `${icon} #${o.order_code} • Topup $${o.total_usdt} (${st})`
+          : `${icon} #${o.order_code} • ${o.quantity}x • $${o.total_usdt} (${st})`;
+      return [Markup.button.callback(summaryLabel, `order:view:${o.order_code}`)];
     });
 
     buttons.push([Markup.button.callback('🏠 Back to Home', 'menu:home')]);
@@ -1612,6 +1982,84 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
         sessions.delete(ctx.from.id);
         const { html, keyboard } = renderReviewPurchasePayload(product.id, qty);
         return ctx.reply(html, { parse_mode: 'HTML', ...keyboard });
+      }
+
+      if (session.step === 'USER_AWAITING_TOPUP_AMOUNT') {
+        const cleanedAmt = text.replace(/^\$/, '').replace(/\s*usdt$/i, '').trim();
+        let amtE8;
+        try {
+          if (!/^\d+(?:\.\d{1,2})?$/.test(cleanedAmt)) {
+            throw new Error('Invalid amount format');
+          }
+          amtE8 = parseUsdtToE8(cleanedAmt);
+        } catch (_) {
+          return ctx.reply(
+            `❌ Please enter a valid USDT number (minimum <b>$5.00 USDT</b>, e.g. <code>10</code> or <code>15.50</code>):`,
+            {
+              parse_mode: 'HTML',
+              ...Markup.inlineKeyboard([[Markup.button.callback('🔙 Back', 'wallet:topup')]]),
+            }
+          );
+        }
+
+        if (amtE8 < 5_00000000n) {
+          return ctx.reply(
+            `❌ Minimum topup amount is <b>$5.00 USDT</b>. Please enter <b>5</b> or higher:`,
+            {
+              parse_mode: 'HTML',
+              ...Markup.inlineKeyboard([[Markup.button.callback('🔙 Back', 'wallet:topup')]]),
+            }
+          );
+        }
+        if (amtE8 > 50000_00000000n) {
+          return ctx.reply(
+            `❌ Maximum single topup is <b>$50,000.00 USDT</b>. Please enter a smaller amount:`,
+            { parse_mode: 'HTML' }
+          );
+        }
+
+        sessions.delete(ctx.from.id);
+        const amountFormatted = formatE8ToUsdt(amtE8, 2);
+        const { html, keyboard } = renderTopupPaymentMethodPayload(amountFormatted, ctx.from.id);
+        return ctx.reply(html, { parse_mode: 'HTML', ...keyboard });
+      }
+
+      if (session.step === 'USER_WRITING_WITHDRAW_TICKET') {
+        sessions.delete(ctx.from.id);
+        const wallet = db.getUserWalletBalance(ctx.from.id);
+        if (wallet.balanceE8 < 10_00000000n) {
+          return ctx.reply(
+            `⚠️ Minimum withdraw limit is <b>$10.00 USDT</b> (Your balance: <b>$${escapeHtml(wallet.balanceUsdt)} USDT</b>).`,
+            {
+              parse_mode: 'HTML',
+              ...Markup.inlineKeyboard([[Markup.button.callback('🔙 Back', 'menu:balance')]]),
+            }
+          );
+        }
+
+        const username = ctx.from.username ? `@${escapeHtml(ctx.from.username)}` : 'No username';
+        await notifyAllAdmins(
+          ctx.telegram,
+          config.adminIds,
+          `💸 <b>NEW WITHDRAWAL SUPPORT TICKET</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━\n` +
+            `👤 <b>User:</b> ${escapeHtml(ctx.from.first_name || 'User')} (${username})\n` +
+            `🆔 <b>User ID:</b> <code>${ctx.from.id}</code>\n` +
+            `👛 <b>Available Balance:</b> <b>$${escapeHtml(wallet.balanceUsdt)} USDT</b>\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━\n` +
+            `${escapeHtml(text)}\n` +
+            `━━━━━━━━━━━━━━━━━━━━━━\n` +
+            `<i>Deduct balance:</i> <code>/balance ${ctx.from.id} -10</code>\n` +
+            `<i>Reply to user:</i> <code>/reply ${ctx.from.id} your message</code>`
+        );
+
+        return ctx.reply(
+          `✅ <b>Withdrawal Ticket Sent to Support!</b>\nOur team has received your withdrawal request and will process it shortly.`,
+          {
+            parse_mode: 'HTML',
+            ...Markup.inlineKeyboard([[Markup.button.callback('🔙 Back to My Balance', 'menu:balance')]]),
+          }
+        );
       }
 
       if (session.step === 'USER_AWAITING_TX_ID') {

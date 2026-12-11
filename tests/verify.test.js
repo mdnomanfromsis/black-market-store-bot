@@ -475,5 +475,50 @@ test('HybridPayService routes BSC + Bybit ID to Bybit and Binance ID + all other
   assert.equal(vBinTrx.verified, true);
   assert.equal(vBinTrx.proof.source, 'USDT_TRX');
 
+  // Wallet Auto-Topup ($5 minimum enforced, TOPUP_CREDITED outcome, does not pollute product sale stats)
+  db.upsertUser({ id: 9009, username: 'topup_user', first_name: 'Topup' });
+  assert.throws(
+    () =>
+      db.createTopupOrder({
+        telegramId: 9009,
+        username: 'topup_user',
+        amountUsdt: '4.99',
+        paymentMethod: 'BYBIT_PAY',
+        binanceNowMs: baseTime,
+        expiryMinutes: 30,
+        maxPendingPerUser: 3,
+      }),
+    /Minimum topup amount is \$5\.00 USDT/
+  );
+
+  const topupOrd = db.createTopupOrder({
+    telegramId: 9009,
+    username: 'topup_user',
+    amountUsdt: '25.00',
+    paymentMethod: 'BYBIT_PAY',
+    binanceNowMs: baseTime,
+    expiryMinutes: 30,
+    maxPendingPerUser: 3,
+  });
+  assert.equal(topupOrd.product_id, 'wallet_topup');
+  assert.equal(topupOrd.total_usdt, '25.00');
+
+  const vTopup = await hybrid.verifyOrderPayment({
+    order: topupOrd,
+    rawSubmittedId: 'BYBIT_UID_TX_999',
+    isTxAlreadyUsed: (k) => db.isTxKeyUsed(k),
+  });
+  assert.equal(vTopup.verified, true);
+
+  const settledTopup = db.settleVerifiedOrder({
+    orderCode: topupOrd.order_code,
+    proof: vTopup.proof,
+  });
+  assert.equal(settledTopup.outcome, 'TOPUP_CREDITED');
+  assert.equal(settledTopup.newWalletBalanceUsdt, '25.00');
+  assert.equal(db.getUserWalletBalance(9009).balanceUsdt, '25.00');
+  assert.equal(db.getCompletedOrderCount(), 0);
+  assert.equal(db.getDashboardStats().awaitingStockOrders, 0);
+
   db.close();
 });
