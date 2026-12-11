@@ -260,11 +260,16 @@ class StoreDatabase {
         short_name: 'AI Pro (18M)',
         duration_label: '18 Months',
         description:
-          'Google AI Pro 18 Months Subscription\n' +
-          'Gemini Pro Advanced Models & Google Antigravity\n' +
-          '2 TB Cloud Storage (Drive, Gmail & Photos)\n' +
-          'Gemini in Gmail, Docs, Vids & NotebookLM Plus\n' +
-          'Full 18-Month Validity • Instant Account Delivery',
+          '💎 GOOGLE AI PRO — 18 MONTHS\n' +
+          '✅ Gemini Advanced AI Access\n' +
+          '✅ 5 TB Google Cloud Storage\n' +
+          '✅ Google NotebookLM Plus\n' +
+          '✅ Gemini in Gmail, Docs & Vids\n' +
+          '✅ Google AI Studio Access\n' +
+          '✅ Google Antigravity Premium\n' +
+          '✅ ADVANCED AI MODELS ( 4 Carbon, 4 Neon, 4 Hydrogen, Orchestrator, Claude Opus 5.5, Claude Sonnet 5.5)\n' +
+          '✅ 1,000 Monthly Flow Credits\n' +
+          '✅ AI Video Generation',
         min_qty: 5,
         bulk_min_qty: 11,
         max_qty: 100000,
@@ -338,6 +343,14 @@ class StoreDatabase {
         .prepare("UPDATE products SET description = ?, updated_at = ? WHERE id = 'pro_12m'")
         .run(pro12Desc, now);
       this.setSetting('bm_v3_pro12m_plan_text', 'true');
+    }
+
+    if (this.getSetting('bm_v3_pro18m_plan_text', '') !== 'true') {
+      const pro18Desc = initialProducts.find((p) => p.id === 'pro_18m').description;
+      this.db
+        .prepare("UPDATE products SET description = ?, updated_at = ? WHERE id = 'pro_18m'")
+        .run(pro18Desc, now);
+      this.setSetting('bm_v3_pro18m_plan_text', 'true');
     }
 
     this._loadProductsCache();
