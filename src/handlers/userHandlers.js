@@ -158,7 +158,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       `${icon} <b>${escapeHtml(product.name)}</b>\n` +
       `──────────────────────\n` +
       `✅ <b>YOUR PLAN</b>\n` +
-      `<blockquote>«${escapeHtml(product.description)}»</blockquote>\n\n` +
+      `<blockquote>${escapeHtml(product.description)}</blockquote>\n\n` +
       `💰 <b>PRICE &amp; ORDER RULES</b>\n` +
       `${buildProductPriceRangeBlock(product)}\n\n` +
       `Choose quantity (${rangeHint}):`;
