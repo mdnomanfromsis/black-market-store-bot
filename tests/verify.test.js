@@ -39,17 +39,18 @@ function createMockFetch({ payTransactionsFn, depositsFn, serverTimeMs = 1765300
   };
 }
 
-test('All 3 Packages Order & Pricing Tiers (Pro 12M, Pro 18M, Gemini Ultra 1M)', () => {
+test('All 4 Packages Order & Pricing Tiers (Pro 12M, Pro 18M, Gemini Ultra 1M, ChatGPT Pro 1M)', () => {
   const db = new StoreDatabase(':memory:');
   const allProducts = db.getProducts(true);
   assert.deepEqual(
     allProducts.map((p) => p.id),
-    ['pro_12m', 'pro_18m', 'ultra_1m']
+    ['pro_12m', 'pro_18m', 'ultra_1m', 'chatgpt_pro_1m']
   );
 
   const p18 = db.getProduct('pro_18m');
   const p12 = db.getProduct('pro_12m');
   const pUltra = db.getProduct('ultra_1m');
+  const pChatgpt = db.getProduct('chatgpt_pro_1m');
 
   // 18 Months: min 5, 5-10 = $6, 11-Unlimited = $4
   assert.throws(() => calculateProductPricing(4, p18), /Minimum order is 5 accounts/);
@@ -77,6 +78,15 @@ test('All 3 Packages Order & Pricing Tiers (Pro 12M, Pro 18M, Gemini Ultra 1M)',
   assert.equal(calculateProductPricing(5, pUltra).totalFormatted, '110.00');
   assert.equal(calculateProductPricing(5, pUltra).isBulk, true);
   assert.equal(calculateProductPricing(10, pUltra).totalFormatted, '220.00');
+
+  // ChatGPT Pro 1 Month ($500/mo official): min 1, 1-4 = $35, 5-Unlimited = $30
+  assert.throws(() => calculateProductPricing(0, pChatgpt), /Minimum order is 1 account/);
+  assert.equal(calculateProductPricing(1, pChatgpt).totalFormatted, '35.00');
+  assert.equal(calculateProductPricing(4, pChatgpt).totalFormatted, '140.00');
+  assert.equal(calculateProductPricing(4, pChatgpt).isBulk, false);
+  assert.equal(calculateProductPricing(5, pChatgpt).totalFormatted, '150.00');
+  assert.equal(calculateProductPricing(5, pChatgpt).isBulk, true);
+  assert.equal(calculateProductPricing(10, pChatgpt).totalFormatted, '300.00');
 
   db.close();
 });

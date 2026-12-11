@@ -92,12 +92,12 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
 
     const keyboard = Markup.inlineKeyboard([
       [
-        Markup.button.callback('📥 Add Stock (3 Plans)', 'admin:stock_menu'),
+        Markup.button.callback('📥 Add Stock', 'admin:stock_menu'),
         Markup.button.callback('📋 Manage Stock', 'admin:stock_list'),
       ],
       [
         Markup.button.callback('📣 Channel & Group', 'admin:community_menu'),
-        Markup.button.callback('🧪 Demo Order Card (3 Plans)', 'admin:demo_purchase_dm'),
+        Markup.button.callback('🧪 Demo Order Card', 'admin:demo_purchase_dm'),
       ],
       [
         Markup.button.callback('📢 Broadcast Users', 'admin:broadcast'),
@@ -417,13 +417,25 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
 
     const cards = products
       .map((p) => {
-        const icon = p.id === 'pro_12m' ? '⚡' : p.id === 'pro_18m' ? '✨' : '💎';
+        const icon = String(p.id).startsWith('chatgpt')
+          ? '🤖'
+          : p.id === 'pro_12m'
+            ? '⚡'
+            : p.id === 'pro_18m'
+              ? '✨'
+              : '💎';
         const stdMax = Math.max(p.min_qty, p.bulk_min_qty - 1);
         const upper = formatQtyUpper(p.max_qty);
+        const minUnit = Number(p.min_qty) === 1 ? 'Account' : 'Accounts';
+        const officialTag =
+          p.id === 'chatgpt_pro_1m'
+            ? `🏷️ <b>Official Price:</b> <s>$500 / month</s>\n`
+            : '';
         return (
           `${icon} <b>${escapeHtml(p.name)}</b>\n` +
           `<blockquote>` +
-          `📌 <b>Minimum Order:</b> ${p.min_qty} Accounts\n` +
+          officialTag +
+          `📌 <b>Minimum Order:</b> ${p.min_qty} ${minUnit}\n` +
           `💵 <b>${p.min_qty} – ${stdMax} Accounts:</b> $${escapeHtml(p.standard_price_usdt)} USDT / acc\n` +
           `🔥 <b>${p.bulk_min_qty} – ${upper}:</b> $${escapeHtml(p.bulk_price_usdt)} USDT / acc` +
           `</blockquote>`
@@ -573,7 +585,7 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
 
   bot.action('admin:demo_purchase_dm', async (ctx) => {
     if (!ensureAdmin(ctx)) return;
-    await ctx.answerCbQuery('Generated random 3-plan demo!');
+    await ctx.answerCbQuery('Generated random demo!');
     const s = db.getAllSettings();
     const demoCard = buildRandomDemoPurchaseCard({
       products: db.getProducts(true),

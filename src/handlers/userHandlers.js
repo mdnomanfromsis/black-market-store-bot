@@ -64,7 +64,15 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     );
   }
 
+  function getProductCategory(productId) {
+    if (String(productId || '').toLowerCase().startsWith('chatgpt')) {
+      return 'chatgpt';
+    }
+    return 'gemini';
+  }
+
   function getProductIcon(productId) {
+    if (String(productId || '').toLowerCase().startsWith('chatgpt')) return '🤖';
     if (productId === 'pro_12m') return '⚡';
     if (productId === 'pro_18m') return '✨';
     if (productId === 'ultra_1m') return '💎';
@@ -78,10 +86,16 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     const upperLabel = isUnlimitedQty(product.max_qty)
       ? 'Unlimited'
       : `${product.max_qty} Accounts`;
+    const minUnit = minQ === 1 ? 'Account' : 'Accounts';
+    const officialLine =
+      product.id === 'chatgpt_pro_1m'
+        ? `🏷️ <b>Official Price:</b> <s>$500 / month</s>\n`
+        : '';
 
     return (
       `<blockquote>` +
-      `📌 <b>Minimum Select:</b> ${minQ} Accounts\n` +
+      officialLine +
+      `📌 <b>Minimum Select:</b> ${minQ} ${minUnit}\n` +
       `💵 <b>${minQ} – ${stdMax} Accounts:</b> $${escapeHtml(product.standard_price_usdt)} USDT / acc\n` +
       `🔥 <b>${bulkMin} – ${upperLabel}:</b> $${escapeHtml(product.bulk_price_usdt)} USDT / acc` +
       `</blockquote>`
@@ -108,17 +122,60 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       `<blockquote>⚡ <i>24/7 Instant Automated Delivery\n` +
       `💳 Binance Pay, Bybit ID &amp; All-Network USDT Auto-Verify</i></blockquote>` +
       `${walletBanner}${statusBanner}\n\n` +
-      `👇 <b>Choose a package below:</b>`;
+      `👇 <b>Choose a category below:</b>`;
 
-    // Clean product buttons ONLY (navigation buttons stay fixed in the persistent bottom reply keyboard)
-    const buyRows = products.map((p) => {
-      const icon = getProductIcon(p.id);
-      return [Markup.button.callback(`${icon} ${p.name}`, `buy:prod:${p.id}`)];
-    });
+    const hasGemini = products.some((p) => getProductCategory(p.id) === 'gemini');
+    const hasChatgpt = products.some((p) => getProductCategory(p.id) === 'chatgpt');
+    const catRows = [];
+    if (hasGemini) {
+      catRows.push([Markup.button.callback('💎 Gemini', 'buy:cat:gemini')]);
+    }
+    if (hasChatgpt) {
+      catRows.push([Markup.button.callback('🤖 ChatGPT', 'buy:cat:chatgpt')]);
+    }
+    if (catRows.length === 0) {
+      catRows.push(
+        ...products.map((p) => [
+          Markup.button.callback(`${getProductIcon(p.id)} ${p.name}`, `buy:prod:${p.id}`),
+        ])
+      );
+    }
 
     return {
       html,
-      keyboard: Markup.inlineKeyboard(buyRows),
+      keyboard: Markup.inlineKeyboard(catRows),
+    };
+  }
+
+  function renderCategoryProductsPayload(categoryKey, userId = 0) {
+    const s = getStoreViewSettings();
+    if (!s.store_active) return renderProductPickerPayload(userId);
+
+    const isChatgpt = categoryKey === 'chatgpt';
+    const catTitle = isChatgpt ? '🤖 CHATGPT — PACKAGES' : '💎 GEMINI — PACKAGES';
+    const catSubtitle = isChatgpt
+      ? 'Official OpenAI Frontier Pro Plan — Instant Delivery'
+      : 'Official Google Gemini &amp; AI Pro Plans — Instant Delivery';
+
+    const products = db
+      .getProducts(true)
+      .filter((p) => getProductCategory(p.id) === categoryKey);
+
+    const html =
+      `<b>${catTitle}</b>\n` +
+      `──────────────────────\n` +
+      `<blockquote>⚡ <i>${catSubtitle}</i></blockquote>\n\n` +
+      `👇 <b>Choose a package below:</b>`;
+
+    const rows = products.map((p) => {
+      const icon = getProductIcon(p.id);
+      return [Markup.button.callback(`${icon} ${p.name}`, `buy:prod:${p.id}`)];
+    });
+    rows.push([Markup.button.callback('🔙 Back', 'menu:home')]);
+
+    return {
+      html,
+      keyboard: Markup.inlineKeyboard(rows),
     };
   }
 
@@ -164,7 +221,10 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       `Choose quantity (${rangeHint}):`;
 
     let presetList;
-    if (minQ <= 2 && bulkMin <= 5) {
+    if (minQ <= 1) {
+      // e.g. ChatGPT Pro 1 Month (Min 1, 1-4 std, 5-Unlimited bulk)
+      presetList = [1, 2, 3, 4, 5, 10, 15, 20];
+    } else if (minQ <= 2 && bulkMin <= 5) {
       // e.g. Gemini Ultra 1 Month (Min 2, 2-4 std, 5-Unlimited bulk)
       presetList = [2, 3, 4, 5, 10, 15, 20, 25];
     } else {
@@ -195,8 +255,9 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       );
     }
 
+    const catKey = getProductCategory(product.id);
     rows.push([Markup.button.callback('✏️ Custom qty', `buy:custom:${product.id}`)]);
-    rows.push([Markup.button.callback('🔙 Back to Packages', 'menu:home')]);
+    rows.push([Markup.button.callback('🔙 Back', `buy:cat:${catKey}`)]);
 
     return {
       html,
@@ -244,9 +305,10 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       ]);
     }
 
+    const catKey = getProductCategory(product.id);
     rows.push([
       Markup.button.callback('Change quantity', `buy:prod:${product.id}`),
-      Markup.button.callback('Back', 'menu:buy'),
+      Markup.button.callback('Back', `buy:cat:${catKey}`),
     ]);
     rows.push([Markup.button.callback('❌ Cancel', 'menu:home')]);
 
@@ -958,6 +1020,13 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
         `Type your question or issue below (include your Order ID if applicable), and we will forward it directly to our Support team:`,
       Markup.inlineKeyboard([[Markup.button.callback('❌ Cancel', 'menu:home')]])
     );
+  });
+
+  bot.action(/^buy:cat:(gemini|chatgpt)$/, async (ctx) => {
+    await ctx.answerCbQuery();
+    sessions.delete(ctx.from.id);
+    const { html, keyboard } = renderCategoryProductsPayload(ctx.match[1], ctx.from.id);
+    await safeReplyOrEdit(ctx, html, keyboard);
   });
 
   bot.action(/^buy:prod:([a-z0-9_]+)$/, async (ctx) => {
@@ -1818,16 +1887,20 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
 
     const sections = products
       .map((p) => {
-        const icon = p.id === 'ultra_1m' ? '💎' : p.id === 'pro_18m' ? '✨' : '⚡';
+        const icon = getProductIcon(p.id);
         const candidateQtys =
-          Number(p.min_qty) <= 2 ? [2, 4, 5, 10, 20] : [5, 10, 11, 15, 25];
+          Number(p.min_qty) <= 1
+            ? [1, 2, 4, 5, 10]
+            : Number(p.min_qty) <= 2
+              ? [2, 4, 5, 10, 20]
+              : [5, 10, 11, 15, 25];
         const sampleQtys = candidateQtys.filter(
           (q) => q >= Number(p.min_qty) && q <= Number(p.max_qty)
         );
         const examples = sampleQtys
           .map((q) => {
             const pr = calculateProductPricing(q, p);
-            return `${pr.isBulk ? '🔥' : '•'} <b>${q} Accs:</b> $${pr.totalFormatted} USDT <i>($${pr.unitPriceFormatted}/acc)</i>`;
+            return `${pr.isBulk ? '🔥' : '•'} <b>${q} ${q === 1 ? 'Acc' : 'Accs'}:</b> $${pr.totalFormatted} USDT <i>($${pr.unitPriceFormatted}/acc)</i>`;
           })
           .join('\n');
 
@@ -1846,7 +1919,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
       `<blockquote>💳 <i>Binance Pay, Bybit ID &amp; All-Network USDT Auto-Pay Supported</i></blockquote>`;
 
     const buyButtons = products.map((p) => {
-      const icon = p.id === 'ultra_1m' ? '💎' : p.id === 'pro_18m' ? '✨' : '⚡';
+      const icon = getProductIcon(p.id);
       return [Markup.button.callback(`${icon} ${p.name}`, `buy:prod:${p.id}`)];
     });
 
@@ -1956,8 +2029,9 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
           const rangeMsg = isUnlimitedQty(maxQ)
             ? `<b>${minQ}</b> or higher`
             : `between <b>${minQ}</b> and <b>${maxQ}</b>`;
+          const unitWord = minQ === 1 ? 'account' : 'accounts';
           return ctx.reply(
-            `❌ Minimum select for <b>${escapeHtml(product.name)}</b> is <b>${minQ} accounts</b>. Please enter a whole number (${rangeMsg}):`,
+            `❌ Minimum select for <b>${escapeHtml(product.name)}</b> is <b>${minQ} ${unitWord}</b>. Please enter a whole number (${rangeMsg}):`,
             { parse_mode: 'HTML' }
           );
         }

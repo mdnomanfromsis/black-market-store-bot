@@ -65,10 +65,11 @@ function calculateProductPricing(quantity, product = {}) {
   const bulkPriceStr = String(product.bulk_price_usdt ?? '4.00');
 
   if (!Number.isInteger(qty) || qty < minQty || qty > maxQty) {
+    const unitWord = minQty === 1 ? 'account' : 'accounts';
     throw new Error(
       isUnlimitedQty(maxQty)
-        ? `Minimum order is ${minQty} accounts.`
-        : `Minimum order is ${minQty} accounts (allowed range: ${minQty}–${maxQty}).`
+        ? `Minimum order is ${minQty} ${unitWord}.`
+        : `Minimum order is ${minQty} ${unitWord} (allowed range: ${minQty}–${maxQty}).`
     );
   }
 

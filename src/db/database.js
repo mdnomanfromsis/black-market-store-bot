@@ -302,6 +302,29 @@ class StoreDatabase {
         is_active: 1,
         sort_order: 3,
       },
+      {
+        id: 'chatgpt_pro_1m',
+        name: 'ChatGPT Pro — 1 Month',
+        short_name: 'ChatGPT Pro (1M)',
+        duration_label: '1 Month',
+        description:
+          '🤖 CHATGPT PRO — 1 MONTH ($500/MO OFFICIAL PLAN)\n' +
+          '✅ Official Price: $500 / Month — Frontier Intelligence\n' +
+          '✅ Ultrafast Speed & Priority Compute\n' +
+          '✅ Our Most Capable Frontier Pro Model & Agents\n' +
+          '✅ Dots That Can Take On More\n' +
+          '✅ Fastest Codex & Agentic Usage\n' +
+          '✅ Maximum Memory & 100 GB of Storage\n' +
+          '✅ Early Access to New Tools & Models\n' +
+          '✅ No Ads • Full 1-Month Validity',
+        min_qty: 1,
+        bulk_min_qty: 5,
+        max_qty: 100000,
+        standard_price_usdt: '35.00',
+        bulk_price_usdt: '30.00',
+        is_active: 1,
+        sort_order: 4,
+      },
     ];
 
     const stmt = this.db.prepare(`

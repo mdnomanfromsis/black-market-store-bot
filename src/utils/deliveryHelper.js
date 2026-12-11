@@ -49,6 +49,9 @@ function maskBuyerIdDisplay(telegramId, firstName, username) {
 function getServiceInfoForProduct(productId, productName) {
   const pid = String(productId || '').toLowerCase();
   const pname = String(productName || '');
+  if (pid.includes('chatgpt') || pname.toLowerCase().includes('chatgpt')) {
+    return { icon: '🤖', serviceName: 'OpenAI ChatGPT' };
+  }
   if (pid.includes('ultra') || pname.toLowerCase().includes('ultra')) {
     return { icon: '💎', serviceName: 'Google Gemini' };
   }
@@ -111,10 +114,15 @@ function buildRandomDemoPurchaseCard({
     { id: 'pro_12m', name: 'Google AI Pro — 12 Months', min_qty: 5 },
     { id: 'pro_18m', name: 'Google AI Pro — 18 Months', min_qty: 5 },
     { id: 'ultra_1m', name: 'Gemini Ultra — 1 Month', min_qty: 2 },
+    { id: 'chatgpt_pro_1m', name: 'ChatGPT Pro — 1 Month', min_qty: 1 },
   ];
   const picked = activeList[Math.floor(Math.random() * activeList.length)];
   const qtyPool =
-    Number(picked.min_qty) <= 2 ? [2, 3, 4, 5, 10] : [5, 6, 8, 10, 11, 15, 20];
+    Number(picked.min_qty) <= 1
+      ? [1, 2, 3, 5, 10]
+      : Number(picked.min_qty) <= 2
+        ? [2, 3, 4, 5, 10]
+        : [5, 6, 8, 10, 11, 15, 20];
   const qty = qtyPool[Math.floor(Math.random() * qtyPool.length)];
 
   const randPrefix = String(100 + Math.floor(Math.random() * 899));
