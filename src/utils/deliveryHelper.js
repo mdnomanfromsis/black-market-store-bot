@@ -52,6 +52,9 @@ function getServiceInfoForProduct(productId, productName) {
   if (pid.includes('chatgpt') || pname.toLowerCase().includes('chatgpt')) {
     return { icon: '🤖', serviceName: 'OpenAI ChatGPT' };
   }
+  if (pid.includes('claude') || pname.toLowerCase().includes('claude')) {
+    return { icon: '🟠', serviceName: 'Anthropic Claude' };
+  }
   if (pid.includes('ultra') || pname.toLowerCase().includes('ultra')) {
     return { icon: '💎', serviceName: 'Google Gemini' };
   }
@@ -115,6 +118,7 @@ function buildRandomDemoPurchaseCard({
     { id: 'pro_18m', name: 'Google AI Pro — 18 Months', min_qty: 5 },
     { id: 'ultra_1m', name: 'Gemini Ultra — 1 Month', min_qty: 2 },
     { id: 'chatgpt_pro_1m', name: 'ChatGPT Pro — 1 Month', min_qty: 1 },
+    { id: 'claude_max_1m', name: 'Claude Max — 1 Month', min_qty: 1 },
   ];
   const picked = activeList[Math.floor(Math.random() * activeList.length)];
   const qtyPool =

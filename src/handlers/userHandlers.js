@@ -65,14 +65,16 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
   }
 
   function getProductCategory(productId) {
-    if (String(productId || '').toLowerCase().startsWith('chatgpt')) {
-      return 'chatgpt';
-    }
+    const pid = String(productId || '').toLowerCase();
+    if (pid.startsWith('chatgpt')) return 'chatgpt';
+    if (pid.startsWith('claude')) return 'claude';
     return 'gemini';
   }
 
   function getProductIcon(productId) {
-    if (String(productId || '').toLowerCase().startsWith('chatgpt')) return '🤖';
+    const pid = String(productId || '').toLowerCase();
+    if (pid.startsWith('chatgpt')) return '🤖';
+    if (pid.startsWith('claude')) return '🟠';
     if (productId === 'pro_12m') return '⚡';
     if (productId === 'pro_18m') return '✨';
     if (productId === 'ultra_1m') return '💎';
@@ -90,7 +92,9 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     const officialLine =
       product.id === 'chatgpt_pro_1m'
         ? `🏷️ <b>Official Price:</b> <s>$500 / month</s>\n`
-        : '';
+        : product.id === 'claude_max_1m'
+          ? `🏷️ <b>Official Price:</b> <s>$100 / month</s>\n`
+          : '';
 
     return (
       `<blockquote>` +
@@ -126,12 +130,16 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
 
     const hasGemini = products.some((p) => getProductCategory(p.id) === 'gemini');
     const hasChatgpt = products.some((p) => getProductCategory(p.id) === 'chatgpt');
+    const hasClaude = products.some((p) => getProductCategory(p.id) === 'claude');
     const catRows = [];
     if (hasGemini) {
       catRows.push([Markup.button.callback('💎 Gemini', 'buy:cat:gemini')]);
     }
     if (hasChatgpt) {
       catRows.push([Markup.button.callback('🤖 ChatGPT', 'buy:cat:chatgpt')]);
+    }
+    if (hasClaude) {
+      catRows.push([Markup.button.callback('🟠 Claude', 'buy:cat:claude')]);
     }
     if (catRows.length === 0) {
       catRows.push(
@@ -151,11 +159,18 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     const s = getStoreViewSettings();
     if (!s.store_active) return renderProductPickerPayload(userId);
 
-    const isChatgpt = categoryKey === 'chatgpt';
-    const catTitle = isChatgpt ? '🤖 CHATGPT — PACKAGES' : '💎 GEMINI — PACKAGES';
-    const catSubtitle = isChatgpt
-      ? 'Official OpenAI Frontier Pro Plan — Instant Delivery'
-      : 'Official Google Gemini &amp; AI Pro Plans — Instant Delivery';
+    const catTitle =
+      categoryKey === 'chatgpt'
+        ? '🤖 CHATGPT — PACKAGES'
+        : categoryKey === 'claude'
+          ? '🟠 CLAUDE — PACKAGES'
+          : '💎 GEMINI — PACKAGES';
+    const catSubtitle =
+      categoryKey === 'chatgpt'
+        ? 'Official OpenAI Frontier Pro Plan — Instant Delivery'
+        : categoryKey === 'claude'
+          ? 'Official Anthropic Claude Max Plan — Instant Delivery'
+          : 'Official Google Gemini &amp; AI Pro Plans — Instant Delivery';
 
     const products = db
       .getProducts(true)
@@ -1022,7 +1037,7 @@ function registerUserHandlers({ bot, db, binancePay, config, sessions }) {
     );
   });
 
-  bot.action(/^buy:cat:(gemini|chatgpt)$/, async (ctx) => {
+  bot.action(/^buy:cat:(gemini|chatgpt|claude)$/, async (ctx) => {
     await ctx.answerCbQuery();
     sessions.delete(ctx.from.id);
     const { html, keyboard } = renderCategoryProductsPayload(ctx.match[1], ctx.from.id);

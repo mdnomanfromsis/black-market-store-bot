@@ -419,18 +419,22 @@ function registerAdminHandlers({ bot, db, binancePay, config, sessions }) {
       .map((p) => {
         const icon = String(p.id).startsWith('chatgpt')
           ? '🤖'
-          : p.id === 'pro_12m'
-            ? '⚡'
-            : p.id === 'pro_18m'
-              ? '✨'
-              : '💎';
+          : String(p.id).startsWith('claude')
+            ? '🟠'
+            : p.id === 'pro_12m'
+              ? '⚡'
+              : p.id === 'pro_18m'
+                ? '✨'
+                : '💎';
         const stdMax = Math.max(p.min_qty, p.bulk_min_qty - 1);
         const upper = formatQtyUpper(p.max_qty);
         const minUnit = Number(p.min_qty) === 1 ? 'Account' : 'Accounts';
         const officialTag =
           p.id === 'chatgpt_pro_1m'
             ? `🏷️ <b>Official Price:</b> <s>$500 / month</s>\n`
-            : '';
+            : p.id === 'claude_max_1m'
+              ? `🏷️ <b>Official Price:</b> <s>$100 / month</s>\n`
+              : '';
         return (
           `${icon} <b>${escapeHtml(p.name)}</b>\n` +
           `<blockquote>` +

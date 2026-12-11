@@ -325,6 +325,28 @@ class StoreDatabase {
         is_active: 1,
         sort_order: 4,
       },
+      {
+        id: 'claude_max_1m',
+        name: 'Claude Max — 1 Month',
+        short_name: 'Claude Max (1M)',
+        duration_label: '1 Month',
+        description:
+          '🟠 CLAUDE MAX — 1 MONTH ($100/MO OFFICIAL PLAN)\n' +
+          '✅ Official Price: $100 / Month — Higher Limits & Priority Access\n' +
+          '✅ Everything in Claude Pro Included\n' +
+          '✅ Up to 10× Pro Usage Every Week\n' +
+          '✅ Recommended for Claude Code & Long-Running Tasks\n' +
+          '✅ Early Access to Advanced Claude Features & Models\n' +
+          '✅ Priority Access at High Traffic Times\n' +
+          '✅ Full 1-Month Validity • Instant Account Delivery',
+        min_qty: 1,
+        bulk_min_qty: 5,
+        max_qty: 100000,
+        standard_price_usdt: '32.00',
+        bulk_price_usdt: '28.00',
+        is_active: 1,
+        sort_order: 5,
+      },
     ];
 
     const stmt = this.db.prepare(`
